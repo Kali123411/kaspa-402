@@ -1,0 +1,11 @@
+{
+  "what": "kaspa-predict browser client (TEST FIXTURE market, testnet-10 only)",
+  "repo": "kaspa-402/kaspa-predict",
+  "path": "client-wasm",
+  "commit": "1bbf211f35acad602e594f43673b448934de2b8a",
+  "build": "wasm-pack 0.15.0 build --release --target web -- --locked",
+  "sha256": {
+    "predict_client_wasm_bg.wasm": "235ed3f83ec104a87175a16bd1cad8f4c89a9ee5706b7108e3f981d1107c81ce",
+    "predict_client_wasm.js": "cce3dd437058f1a9b42d46ad83581e290bd7211e298216dbfe93654ef8651d27"
+  }
+}
