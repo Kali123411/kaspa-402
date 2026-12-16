@@ -2,10 +2,10 @@
   "what": "kaspa-predict browser client (TEST FIXTURE market, testnet-10 only)",
   "repo": "kaspa-402/kaspa-predict",
   "path": "client-wasm",
-  "commit": "1bbf211f35acad602e594f43673b448934de2b8a",
-  "build": "wasm-pack 0.15.0 build --release --target web -- --locked",
+  "commit": "777a8582f73b47f05b90ad70eb61cb0ecb02a1cd",
+  "build": "client-wasm/build-site.sh: the committed tree at a fixed path, cargo home and path remapped (no path of the build machine in the bytes); rustc 1.96.1, clang 18.1.3, wasm-pack 0.15.0 (wasm-bindgen 0.2.100, wasm-opt version_117). Same bytes from a clean clone on another machine with these tools",
   "sha256": {
-    "predict_client_wasm_bg.wasm": "235ed3f83ec104a87175a16bd1cad8f4c89a9ee5706b7108e3f981d1107c81ce",
-    "predict_client_wasm.js": "cce3dd437058f1a9b42d46ad83581e290bd7211e298216dbfe93654ef8651d27"
+    "predict_client_wasm_bg.wasm": "c7327e5b8332a07e3f182b3b8e0a179d5c2dd73d18685cbc84fed090700e944a",
+    "predict_client_wasm.js": "d1c45fc35ad6b502d9493af38d6e649cc397fea304f3466aba4e67a53b410720"
   }
 }
