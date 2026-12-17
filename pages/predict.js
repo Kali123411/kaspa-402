@@ -9,7 +9,7 @@ import useWalletSession from '../components/kusd/app/useWalletSession';
 import { newSecret, sealSecret, openSecret } from '../lib/kusd/app/keystore.mjs';
 import { input, primary, secondary } from '../components/kusd/app/ui';
 import usePredict, { GATE_URL } from '../components/predict/usePredict';
-import { FIXTURE, TRUST, STAGE, FEE_RULE, BOUNTY_RULE, LATE_RULE, SIGNED_BET_RULE, REFUND_RULE, INDEX_TRUST, NO_MARKET, lateText, busyText, relayOffText, absentText, awaitingText, dearAllowanceText, RUNS, REPORT, WALLETS, TEST_KAS, relayAbsentText, gateAwayText, gateRefusedText } from '../lib/predict/copy.mjs';
+import { FIXTURE, TRUST, STAGE, FEE_RULE, BOUNTY_RULE, LATE_RULE, SIGNED_BET_RULE, REFUND_RULE, INDEX_TRUST, NO_MARKET, lateText, busyText, relayOffText, absentText, awaitingText, dearAllowanceText, RUNS, REPORT, REPORT_LINK, WALLETS, TEST_KAS, relayAbsentText, gateAwayText, gateRefusedText } from '../lib/predict/copy.mjs';
 import { KAS, betAllowance, congestion, fromNow, isBetCoin, kas, parseStake, phase, question, reason, usd } from '../lib/predict/api.mjs';
 import { FACTORY, MARKET_BUILD, ORACLE_ID, WASM_SOURCE } from '../lib/predict/pins.mjs';
 
@@ -225,7 +225,7 @@ export default function Predict() {
             side that is right shares the other side&rsquo;s stakes.
           </p>
           <p className={`${notice} mt-5 max-w-[80ch]`}>{FIXTURE}. {DISCLAIMERS.research} {DISCLAIMERS.advice}</p>
-          <p className="mt-3 max-w-[80ch] text-[14px] text-gray-400">{RUNS} {REPORT}</p>
+          <p className="mt-3 max-w-[80ch] text-[14px] text-gray-400">{RUNS} {REPORT}{' '}<a className={LINK} href={REPORT_LINK} target="_blank" rel="noreferrer">Join the testers&rsquo; channel</a>.</p>
           {!GATE_URL && <p className={`${notice} mt-3 max-w-[80ch]`}>This page is not connected to a gate. Nothing can be read or sent.</p>}
           {p.failure && <p className={`${notice} mt-3 max-w-[80ch]`}>{p.failure}</p>}
           {p.status?.unreachable && <p className={`${notice} mt-3 max-w-[80ch]`}>Node unavailable: {p.status.unreachable}. Stakes already in markets are safe; they can be settled or refunded when the gate is back.</p>}

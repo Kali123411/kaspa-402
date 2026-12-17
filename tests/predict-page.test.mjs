@@ -122,5 +122,7 @@ test('for invited testers only: not indexed, not linked, in no llms file; the pa
   assert.equal(copy.REPORT, 'Found a problem? Tell us in the testers’ Discord channel: the exact line this page showed, what you did, and the time.');
   assert.equal(copy.WALLETS, 'Tested with KasWare in Brave or Chrome, and with this page’s own wallet.');
   assert.equal(copy.TEST_KAS, 'Invited testers get 20 test KAS from us: post your testnet-10 address in the testers’ channel.');
+  assert.equal(copy.REPORT_LINK, 'https://discord.gg/ebUeN45KR');
+  assert.ok(page.includes('href={REPORT_LINK}'), 'the page links the testers’ channel');
   for (const used of ['{RUNS} {REPORT}', '{WALLETS}', '{TEST_KAS}']) assert.ok(page.includes(used), used);
 });
