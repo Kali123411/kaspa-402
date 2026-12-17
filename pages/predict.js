@@ -1,0 +1,373 @@
+// /predict: the tester release of the prediction market (TEST FIXTURE, testnet-10 only). Every transaction is built
+// and signed in this browser by the client module; the gate reads the chain and submits. The wallet is the site's
+// own session (the same sealed key as /kusd/app). Fixed words: lib/predict/copy.mjs; guardrails: tests/predict-page.test.mjs.
+import Head from 'next/head';
+import { useEffect, useState } from 'react';
+import { DISCLAIMERS, LINKS } from '../lib/story';
+import { Facts, H1, H2, LINK, PAGE, Section, notice } from '../components/Ledger';
+import useWalletSession from '../components/kusd/app/useWalletSession';
+import { newSecret, sealSecret, openSecret } from '../lib/kusd/app/keystore.mjs';
+import { input, primary, secondary } from '../components/kusd/app/ui';
+import usePredict, { GATE_URL } from '../components/predict/usePredict';
+import { FIXTURE, TRUST, STAGE, FEE_RULE, BOUNTY_RULE, LATE_RULE, SIGNED_BET_RULE, REFUND_RULE, INDEX_TRUST, NO_MARKET, lateText, busyText, relayOffText, absentText, awaitingText, dearAllowanceText, RUNS, REPORT, WALLETS, TEST_KAS, relayAbsentText, gateAwayText, gateRefusedText } from '../lib/predict/copy.mjs';
+import { KAS, betAllowance, congestion, fromNow, isBetCoin, kas, parseStake, phase, question, reason, usd } from '../lib/predict/api.mjs';
+import { FACTORY, MARKET_BUILD, ORACLE_ID, WASM_SOURCE } from '../lib/predict/pins.mjs';
+
+import { detect, EXTENSIONS } from '../lib/predict/extensions.mjs';
+const WALLET_KEY = 'kusd.wallet.v1';   // the site's one TN10 wallet, shared with /kusd/app and /market
+const stored = () => { try { return JSON.parse(window.localStorage.getItem(WALLET_KEY) || 'null'); } catch { return null; } };
+const cell = 'border-b border-gray-800 py-2.5 pr-4 align-baseline';
+const head = 'border-b border-gray-100 py-2 pr-4 text-left font-mono text-[12px] font-normal text-gray-500';
+
+function Wallet({ p, session }) {
+  const [pass, setPass] = useState('');
+  const [hexKey, setHexKey] = useState('');
+  const [mode, setMode] = useState('create');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const blob = typeof window === 'undefined' ? null : stored();
+  const run = async (work) => {
+    setError(null);
+    setBusy(true);
+    try { await work(); setPass(''); setHexKey(''); } catch (e) { setError(reason(e)); } finally { setBusy(false); }
+  };
+  if (session.wallet) {
+    const balance = p.coins.reduce((sum, c) => sum + c.coin.utxo.amount, 0);
+    return (
+      <div className="space-y-3">
+        <Facts rows={[
+          ['address', <span key="a" className="break-all">{session.wallet.address}</span>, 'testnet-10'],
+          ['balance', kas(balance), `${p.coins.length} coin${p.coins.length === 1 ? '' : 's'}`],
+          ['a 1 KAS bet needs', kas(2.26 * KAS), 'the stake, 1 KAS held by the Position and given back when it is settled, a fee allowance (more when the network is busy, never above 0.1 KAS), and the split’s own fee'],
+        ]} />
+        <p className="text-[14px] text-gray-400">
+          {TEST_KAS} The public <a className={LINK} href={LINKS.faucet} target="_blank" rel="noreferrer">testnet-10 faucet</a> gives test KAS as well.{' '}
+          {session.external
+            ? <>The key stays in {session.external.name}. This page builds each transaction, asks {session.external.name} for one signature at a time, and checks it before anything is sent.</>
+            : <>The open key leaves this page&rsquo;s memory after 15 minutes without input.</>}
+        </p>
+        <button type="button" className={secondary} onClick={session.lock}>{session.external ? `Disconnect ${session.external.name}` : 'Lock the wallet'}</button>
+      </div>
+    );
+  }
+  if (blob) {
+    return (
+      <form className="max-w-[46ch] space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => session.open(await openSecret(blob, pass))); }}>
+        <p className="text-[14px] text-gray-400">This browser holds the site&rsquo;s sealed TN10 wallet. Unlock it with its passphrase.</p>
+        <input className={input} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="passphrase" autoComplete="current-password" />
+        <button type="submit" className={secondary} disabled={busy || !pass || !p.ready}>{busy ? 'Unlocking…' : p.ready ? 'Unlock' : 'Loading the client module…'}</button>
+        {error && <p className={notice}>{error}</p>}
+        <Extensions session={session} ready={p.ready} />
+      </form>
+    );
+  }
+  const create = () => run(async () => {
+    if (pass.length < 8) throw new Error('a passphrase has at least 8 characters');
+    const secret = mode === 'create' ? newSecret((s) => p.validate(s)) : hexKey.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(secret)) throw new Error('a wallet key is 64 hex characters');
+    p.walletOf(secret);
+    window.localStorage.setItem(WALLET_KEY, JSON.stringify(await sealSecret(secret, pass)));
+    session.open(secret);
+  });
+  return (
+    <form className="max-w-[46ch] space-y-2" onSubmit={(e) => { e.preventDefault(); create(); }}>
+      <p className="text-[14px] text-gray-400">
+        A testnet-10 wallet, made and kept in this browser only: the key is sealed with your passphrase and no server holds it.{' '}
+        <button type="button" className={LINK} onClick={() => setMode(mode === 'create' ? 'import' : 'create')}>{mode === 'create' ? 'Import a key instead' : 'Make a new key instead'}</button>
+      </p>
+      {mode === 'import' && <input className={input} value={hexKey} onChange={(e) => setHexKey(e.target.value)} placeholder="64 hex characters" autoComplete="off" />}
+      <input className={input} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="a passphrase for this browser" autoComplete="new-password" />
+      <button type="submit" className={secondary} disabled={busy || !p.ready}>{busy ? 'Sealing…' : mode === 'create' ? 'Make the wallet' : 'Import the wallet'}</button>
+      {error && <p className={notice}>{error}</p>}
+      <Extensions session={session} ready={p.ready} />
+    </form>
+  );
+}
+
+function Extensions({ session, ready }) {
+  const [found, setFound] = useState([]);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  // extensions put themselves on the page a moment after it loads
+  useEffect(() => { const look = () => setFound(detect(window)); look(); const id = setInterval(look, 1500); return () => clearInterval(id); }, []);
+  const connect = async (x) => {
+    setError(null);
+    setBusy(true);
+    try { session.connect(x, await x.connect(window)); } catch (e) { setError(reason(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-6 max-w-[60ch] space-y-2 border-t border-gray-800 pt-4">
+      <p className="text-[14px] text-gray-400">
+        Or use a wallet extension that keeps its own key, on testnet-10: {EXTENSIONS.map((x) => x.name).join(' or ')}. No other Kaspa wallet signs a bet for the relay.
+      </p>
+      {found.length === 0 && <p className="text-[14px] text-gray-500">It is not in this browser.</p>}
+      <div className="flex flex-wrap gap-3">
+        {found.map((x) => <button key={x.key} type="button" className={secondary} disabled={busy || !ready} onClick={() => connect(x)}>Connect {x.name}</button>)}
+      </div>
+      {error && <p className={notice}>{error}</p>}
+    </div>
+  );
+}
+
+function Bet({ p, market, session, onDone }) {
+  const [side, setSide] = useState(0);
+  const [text, setText] = useState('1');
+  const [progress, setProgress] = useState(null);
+  const [result, setResult] = useState(null);
+  const room = market.cap - market.held;
+  const stake = parseStake(text, room);
+  const state = phase(market, p.daa);
+  // what this bet's coin carries for the sweep's fee: the usual allowance, or more on a busy network, up to the
+  // contract's ceiling. The figure shown here is the one the bet coin is made with (owner, 2026-12-11)
+  const usual = p.module?.bet_allowance || 0;
+  const ceiling = p.module?.max_bet_allowance || usual;
+  const allowance = betAllowance(p.status, usual, ceiling);
+  const leaves = stake.sompi ? stake.sompi + KAS + allowance : null;
+  const full = congestion(p.status, allowance);
+  const deadline = market.cell?.state?.refund_after;
+  const awaiting = state.key === 'closed' && p.daa >= market.end_daa && Number.isInteger(deadline) ? ` ${awaitingText(deadline, fromNow(deadline, p.daa))}` : '';
+  const act = async (how) => {
+    setResult(null);
+    try {
+      const done = await p.actions[how](market.id, side, stake.sompi, setProgress, allowance);
+      setResult(done.relayed != null ? { ok: `The relay has the bet (number ${done.relayed}). It shows under your positions once it is accepted on chain.`, relayed: done.relayed } : { ok: `Sent: ${done.txid}` });
+      onDone?.();
+    } catch (e) {
+      setResult({ error: reason(e) });
+    } finally {
+      setProgress(null);
+    }
+  };
+  return (
+    <div className="mt-4 space-y-4 border-t border-gray-800 pt-4">
+      <p className="font-mono text-[13px] text-gray-200">{FIXTURE}</p>
+      <h3 className="text-[16px] text-gray-100">{question(market)}</h3>
+      <Facts rows={[
+        ['fee', FEE_RULE, `${market.terms.fee_bps / 100} % in this market’s own state`],
+        ['opening fee', kas(market.terms.open_fee), 'already paid by whoever opened the market'],
+        ['fee recipient', <span key="r" className="break-all">{market.terms.recipient_script}</span>, 'the script the fee is paid to (a TN10 test key)'],
+        ['caller bounties', `${kas(market.terms.resolve_bounty)} and ${kas(market.terms.close_bounty)}`, BOUNTY_RULE],
+        ['betting ends', `DAA ${market.betting_ends_daa}`, fromNow(market.betting_ends_daa, p.daa)],
+        ['late bets', LATE_RULE, ''],
+        ['price source', TRUST, 'four public tickers, published by the keeper’s test key'],
+      ]} />
+      {!state.bets ? <p className={notice}>{state.text}. This market takes no bet now.{awaiting}</p> : !session.wallet ? <p className={notice}>Open the wallet above to bet.</p> : (
+        <form className="max-w-[60ch] space-y-3" onSubmit={(e) => { e.preventDefault(); if (stake.sompi && !progress) act('relay'); }}>
+          <div className="flex flex-wrap gap-4 font-mono text-[13px] text-gray-200">
+            <label className="flex items-center gap-2"><input type="radio" name="side" checked={side === 0} onChange={() => setSide(0)} /> at or above {usd(market.threshold_micro_usd)}</label>
+            <label className="flex items-center gap-2"><input type="radio" name="side" checked={side === 1} onChange={() => setSide(1)} /> below</label>
+          </div>
+          <div className="flex gap-2">
+            <input className={input} value={text} onChange={(e) => setText(e.target.value)} inputMode="decimal" autoComplete="off" aria-label="stake in KAS" />
+            <button type="submit" className={primary} disabled={!stake.sompi || !!progress || !!full.relayOff || !!full.absent}>Sign and hand to the relay</button>
+          </div>
+          {full.relayOff && <p className={notice}>{relayOffText(kas(full.relayOff.allowance), kas(full.relayOff.cost))}</p>}
+          {full.absent && <p className={notice}>{relayAbsentText(full.absent)}</p>}
+          {p.status?.unreachable && <p className={notice}>{gateAwayText(p.status.unreachable)}</p>}
+          {p.status?.refused && <p className={notice}>{gateRefusedText(p.status.refused)}</p>}
+          {stake.error ? <p className={notice}>{stake.error}</p> : (
+            <p className="text-[14px] text-gray-400">
+              Leaves the wallet: {kas(leaves)}: the stake of {kas(stake.sompi)}, 1 KAS held by the Position and given back when it is settled, and a fee allowance of {kas(allowance)}.{' '}
+              {allowance > usual && `${dearAllowanceText(kas(usual), kas(ceiling))} `}
+              {SIGNED_BET_RULE}
+            </p>
+          )}
+          <p className="text-[14px] text-gray-400">
+            The relay sweeps bets in the order they arrive.{' '}
+            <button type="button" className={LINK} disabled={!stake.sompi || !!progress} onClick={() => act('sweep')}>Sweep it myself instead</button>: your own transaction, paid by the same allowance.
+          </p>
+          {progress && <p className="font-mono text-[13px] text-gray-300">{progress}</p>}
+          {result?.ok && <p className={notice}>{result.ok}</p>}
+          {result?.error && <p className={notice}>Not sent: {result.error}</p>}
+        </form>
+      )}
+    </div>
+  );
+}
+
+export default function Predict() {
+  const [wallet0, setWallet0] = useState(null);
+  const [secret0, setSecret0] = useState(null);
+  const [ext, setExt] = useState(null);   // {extension, wallet}: a wallet extension that keeps its own key
+  const p = usePredict(ext ? ext.wallet : wallet0, ext ? null : secret0, ext);
+  const own = useWalletSession(p);
+  useEffect(() => { setWallet0(own.wallet); setSecret0(own.secret); }, [own.wallet, own.secret]);
+  const connect = (extension, wallet) => { own.lock(); setExt({ extension, wallet }); };
+  const session = ext ? { wallet: ext.wallet, secret: null, external: ext.extension, lock: () => setExt(null), open: own.open, connect } : { ...own, connect };
+  const [chosen, setChosen] = useState(null);
+  const [note, setNote] = useState(null);
+  const run = async (what, work) => {
+    setNote(`${what}…`);
+    try { const done = await work(); setNote(`${what}: sent ${done.txid}`); p.refresh(); } catch (e) { setNote(`${what}: not sent. ${reason(e)}`); }
+  };
+  const open = p.markets.filter((m) => phase(m, p.daa).bets);
+  const rest = p.markets.filter((m) => !phase(m, p.daa).bets);
+  const picked = p.markets.find((m) => m.id === chosen);
+  const keeper = p.status?.keeper;
+  const usual = p.module?.bet_allowance || 0;
+  const ceiling = p.module?.max_bet_allowance || usual;
+  const full = congestion(p.status, betAllowance(p.status, usual, ceiling));
+  const exactCoins = p.coins.filter((c) => isBetCoin(c.coin.utxo.amount, usual, ceiling));
+
+  return (
+    <>
+      <Head>
+        <title>Prediction market (testnet) — k402</title>
+        <meta name="description" content="A pari-mutuel prediction market on Kaspa testnet-10. Test fixture: prices signed by a test key. Research software, not a product." />
+        {/* owner, 2026-12-15: for invited testers only; not linked, not indexed, not in the llms files */}
+        <meta name="robots" content="noindex, nofollow" />
+      </Head>
+      <main className={`${PAGE} space-y-12 py-12 lg:py-16`}>
+        <Section mark="0" top={false} note={<>{STAGE}<div className="mt-2">{DISCLAIMERS.research} {DISCLAIMERS.advice}</div></>}>
+          <h1 className={H1}>Prediction market, on testnet</h1>
+          <p className="mt-5 max-w-[66ch] text-[16px] leading-relaxed text-gray-300">
+            Markets on whether KAS/USD is at or above a threshold over a ten-minute window, held by covenants on Kaspa testnet-10. Stakes are pooled; the
+            side that is right shares the other side&rsquo;s stakes.
+          </p>
+          <p className={`${notice} mt-5 max-w-[80ch]`}>{FIXTURE}. {DISCLAIMERS.research} {DISCLAIMERS.advice}</p>
+          <p className="mt-3 max-w-[80ch] text-[14px] text-gray-400">{RUNS} {REPORT}</p>
+          {!GATE_URL && <p className={`${notice} mt-3 max-w-[80ch]`}>This page is not connected to a gate. Nothing can be read or sent.</p>}
+          {p.failure && <p className={`${notice} mt-3 max-w-[80ch]`}>{p.failure}</p>}
+          {p.status?.unreachable && <p className={`${notice} mt-3 max-w-[80ch]`}>Node unavailable: {p.status.unreachable}. Stakes already in markets are safe; they can be settled or refunded when the gate is back.</p>}
+          {p.status?.refused && <p className={`${notice} mt-3 max-w-[80ch]`}>{gateRefusedText(p.status.refused)}</p>}
+          {keeper?.state === 'stopped' && <p className={`${notice} mt-3 max-w-[80ch]`}>The keeper is stopped: {keeper.why}. No new markets or prices until it resumes. You can still sweep, settle and refund yourself.</p>}
+          {full.absent && <p className={`${notice} mt-3 max-w-[80ch]`}>{absentText(full.absent)}</p>}
+          {full.busy && <p className={`${notice} mt-3 max-w-[80ch]`}>{busyText(full.times)}{full.relayOff ? ` ${relayOffText(kas(full.relayOff.allowance), kas(full.relayOff.cost))}` : ''}</p>}
+          {full.noMarket && open.length === 0 && <p className={`${notice} mt-3 max-w-[80ch]`}>{NO_MARKET}</p>}
+          {full.alarms.length > 0 && <p className={`${notice} mt-3 max-w-[80ch]`}>The keeper reports: {full.alarms.join('; ')}.</p>}
+        </Section>
+
+        <Section mark="1" note={session.external ? `${session.external.name}, in this browser` : 'the site’s own wallet, or a wallet extension'}>
+          <h2 className={H2}>Wallet</h2>
+          <p className="mt-2 text-[14px] text-gray-400">{WALLETS}</p>
+          <div className="mt-4"><Wallet p={p} session={session} /></div>
+        </Section>
+
+        <Section mark="2" note={`virtual DAA ${p.daa || '…'}`}>
+          <h2 className={H2}>Open markets</h2>
+          {open.length === 0 ? <p className="mt-4 text-[14px] text-gray-400">No market is open for betting right now.</p> : (
+            <table className="mt-4 w-full border-collapse text-[14px]">
+              <thead><tr><th className={head}>question</th><th className={head}>above</th><th className={head}>below</th><th className={head}>cap left</th><th className={head}>betting ends</th><th className={head} /></tr></thead>
+              <tbody className="tabular-nums">
+                {open.map((m) => (
+                  <tr key={m.id}>
+                    <td className={cell}>{question(m)}<div className="font-mono text-[12px] text-gray-500">{FIXTURE}</div></td>
+                    <td className={`${cell} font-mono`}>{kas(m.above_committed + m.above_pending)}</td>
+                    <td className={`${cell} font-mono`}>{kas(m.below_committed + m.below_pending)}</td>
+                    <td className={`${cell} font-mono`}>{kas(m.cap - m.held)}</td>
+                    <td className={`${cell} font-mono`}>{fromNow(m.betting_ends_daa, p.daa)}<div className="text-[12px] text-gray-500">DAA {m.betting_ends_daa}</div></td>
+                    <td className={cell}><button type="button" className={LINK} onClick={() => setChosen(m.id === chosen ? null : m.id)}>{m.id === chosen ? 'close' : 'terms and bet'}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {p.hidden > 0 && <p className={`${notice} mt-3`}>{p.hidden} market{p.hidden === 1 ? '' : 's'} from the index did not fit this page&rsquo;s pins and {p.hidden === 1 ? 'is' : 'are'} not shown.</p>}
+          {picked && <Bet key={picked.id} p={p} market={picked} session={session} onDone={p.refresh} />}
+        </Section>
+
+        <Section mark="3" note="by this wallet&rsquo;s key">
+          <h2 className={H2}>My positions</h2>
+          {!session.wallet ? <p className="mt-4 text-[14px] text-gray-400">Open the wallet to see its positions.</p> : (
+            <>
+              {p.mine.positions.length === 0 && p.mine.paid.length === 0 && <p className="mt-4 text-[14px] text-gray-400">This wallet has no position.</p>}
+              {p.mine.positions.length > 0 && (
+                <table className="mt-4 w-full border-collapse text-[14px]">
+                  <thead><tr><th className={head}>market</th><th className={head}>side</th><th className={head}>stake</th><th className={head}>state</th><th className={head} /></tr></thead>
+                  <tbody className="tabular-nums">
+                    {p.mine.positions.map((x) => {
+                      const m = p.markets.find((y) => y.id === x.market);
+                      const state = m ? phase(m, p.daa) : null;
+                      const decided = m && m.status !== 0;
+                      return (
+                        <tr key={x.outpoint}>
+                          <td className={cell}>{m ? question(m) : x.market.slice(0, 16)}<div className="font-mono text-[12px] text-gray-500">{FIXTURE}</div></td>
+                          <td className={`${cell} font-mono`}>{x.side === 0 ? 'above' : 'below'}</td>
+                          <td className={`${cell} font-mono`}>{kas(x.stake)}</td>
+                          <td className={cell}>
+                            {x.at_display_depth ? (x.on_time ? 'on time' : 'late') : 'accepted · awaiting confirmation'}{state ? `; market ${state.text}` : ''}
+                            {!x.on_time && <div className={`${notice} mt-2`}>{lateText(x.accepted_daa, x.betting_ended_daa)}</div>}
+                          </td>
+                          <td className={cell}>{decided && <button type="button" className={secondary} onClick={() => run('Settle', () => p.actions.settle(x.market))}>Settle</button>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+              {p.mine.paid.length > 0 && (
+                <table className="mt-6 w-full border-collapse text-[14px]">
+                  <thead><tr><th className={head}>settled position</th><th className={head}>stake</th><th className={head}>paid out of the market</th><th className={head}>state</th></tr></thead>
+                  <tbody className="tabular-nums">
+                    {p.mine.paid.map((x) => (
+                      <tr key={x.paid.position.transactionId + x.paid.position.index}>
+                        <td className={`${cell} font-mono`}>{x.paid.side === 0 ? 'above' : 'below'} · {String(x.paid.market).slice(0, 16)}…</td>
+                        <td className={`${cell} font-mono`}>{kas(x.paid.stake)}</td>
+                        <td className={`${cell} font-mono`}>{kas(x.paid.amount)}<div className="text-[12px] text-gray-500">and the Position&rsquo;s own 1 KAS</div></td>
+                        <td className={cell}>{x.at_display_depth ? 'paid' : 'paying · awaiting confirmation'}{x.late && <div className={`${notice} mt-2`}>{x.late}</div>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {exactCoins.length > 0 && (
+                <div className="mt-6 space-y-2">
+                  <p className="text-[14px] text-gray-400">Bet coins this wallet still holds. {SIGNED_BET_RULE}</p>
+                  {exactCoins.map((c) => (
+                    <div key={c.outpoint} className="flex flex-wrap items-center gap-3 font-mono text-[13px] text-gray-200">
+                      <span>{kas(c.coin.utxo.amount)}</span>
+                      <button type="button" className={secondary} onClick={() => run('Cancel', () => p.actions.cancel(c.coin))}>Cancel: back to the wallet</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {note && <p className={`${notice} mt-4`}>{note}</p>}
+            </>
+          )}
+        </Section>
+
+        <Section mark="4" note="not open for betting">
+          <h2 className={H2}>Other markets</h2>
+          {rest.length === 0 ? <p className="mt-4 text-[14px] text-gray-400">None.</p> : (
+            <table className="mt-4 w-full border-collapse text-[14px]">
+              <thead><tr><th className={head}>question</th><th className={head}>above</th><th className={head}>below</th><th className={head}>late</th><th className={head}>state</th><th className={head} /></tr></thead>
+              <tbody className="tabular-nums">
+                {rest.map((m) => {
+                  const state = phase(m, p.daa);
+                  return (
+                    <tr key={m.id}>
+                      <td className={cell}>{question(m)}<div className="font-mono text-[12px] text-gray-500">{FIXTURE}</div></td>
+                      <td className={`${cell} font-mono`}>{kas(m.above_committed + m.above_pending)}</td>
+                      <td className={`${cell} font-mono`}>{kas(m.below_committed + m.below_pending)}</td>
+                      <td className={`${cell} font-mono`}>{kas(m.late)}</td>
+                      <td className={cell}>{state.text}{m.quarantined && <div className="text-[13px] text-gray-500">{m.quarantined.note}</div>}</td>
+                      <td className={cell}>
+                        {state.key === 'refundable' && session.wallet && (
+                          <button type="button" className={secondary} title={REFUND_RULE} onClick={() => run('Refund', () => p.actions.refund(m.id))}>Refund this market</button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {rest.some((m) => phase(m, p.daa).key === 'refundable') && <p className="mt-3 max-w-[80ch] text-[14px] text-gray-400">{REFUND_RULE}</p>}
+        </Section>
+
+        <Section mark="5" note="what this page stands on">
+          <h2 className={H2}>Keeper, node and pins</h2>
+          <Facts className="mt-4" rows={[
+            ['keeper', keeper ? keeper.state : '…', keeper?.why || 'opens markets, publishes the test prices, resolves, settles what nobody settled, closes'],
+            ['node', p.status?.node ? (p.status.node.synced ? 'synced' : 'not synced') : '…', 'our testnet-10 node, through the gate'],
+            ['market build', <span key="b" className="break-all">{MARKET_BUILD}</span>, 'the compiled covenant this page builds against'],
+            ['factory', <span key="f" className="break-all">{FACTORY}</span>, 'the first output of the factory every market here descends from'],
+            ['mock oracle', <span key="o" className="break-all">{ORACLE_ID}</span>, TRUST],
+            ['client module', <span key="w" className="break-all">{WASM_SOURCE.sha256['predict_client_wasm_bg.wasm']}</span>, `built from ${WASM_SOURCE.repo} at ${WASM_SOURCE.commit.slice(0, 7)}; signs in this browser`],
+          ]} />
+          <p className="mt-4 max-w-[80ch] text-[14px] text-gray-400">{INDEX_TRUST}</p>
+        </Section>
+      </main>
+    </>
+  );
+}

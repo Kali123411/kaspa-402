@@ -10,6 +10,11 @@ module.exports = {
     '/api/kusd/status': ['./lib/kusd/wasm/**'],
     '/api/og-kusd': ['./lib/fonts/**', './public/kusd/logo/**', './node_modules/next/dist/compiled/@vercel/og/**'],
   },
+  async headers() {
+    // /predict is for invited testers only (kaspa-predict docs/TESTER-READINESS.md E5): crawlers are told to leave it out
+    const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
+    return [{ source: '/predict', headers: noindex }, { source: '/predict/:path*', headers: noindex }];
+  },
   async redirects() {
     // the Kaspa Agent Market moved here from the Lab: /kusd/market is the old path
     return [{ source: '/kusd/market', destination: '/market', permanent: true }];
