@@ -119,10 +119,12 @@ test('for invited testers only: not indexed, not linked, in no llms file; the pa
   for (const file of files) assert.doesNotMatch(read(file), /((^|["'`(\s])|kaspa-402\.org)\/predict\b(?![-.\w])/m, `${file} names /predict`);
   assert.ok(!files.some((f) => /sitemap/i.test(f)), 'the site has no sitemap; one added later must leave /predict out, and this test must then check it');
   assert.equal(copy.RUNS, 'This test runs in week-long stretches, with pauses between them.');
-  assert.equal(copy.REPORT, 'Found a problem? Tell us in the testers’ Discord channel: the exact line this page showed, what you did, and the time.');
+  assert.equal(copy.REPORT, 'Found a problem? Report it in the testers’ channel (the link is in your invitation): the exact line this page showed, what you did, and the time.');
   assert.equal(copy.WALLETS, 'Tested with KasWare in Brave or Chrome, and with this page’s own wallet.');
   assert.equal(copy.TEST_KAS, 'Invited testers get 20 test KAS from us: post your testnet-10 address in the testers’ channel.');
-  assert.equal(copy.REPORT_LINK, 'https://discord.gg/ebUeN45KR');
-  assert.ok(page.includes('href={REPORT_LINK}'), 'the page links the testers’ channel');
+  // the channel's invitation is in no file of the site, the page's own files and these tests included (owner, 2026-12-17)
+  const all = walk('').filter((f) => /\.(js|mjs|jsx|ts|tsx|json|txt|md|xml|html|css|sh|ya?ml)$/.test(f));
+  assert.ok(all.includes('pages/predict.js') && all.includes('lib/predict/copy.mjs') && all.includes('tests/predict-page.test.mjs') && all.length > files.length, 'this walk sees the page too');
+  for (const file of all) assert.doesNotMatch(read(file), /discord\.gg|discord(app)?\.com\/invite/i, `${file} holds a Discord invitation`);
   for (const used of ['{RUNS} {REPORT}', '{WALLETS}', '{TEST_KAS}']) assert.ok(page.includes(used), used);
 });
