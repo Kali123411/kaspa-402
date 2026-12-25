@@ -11,7 +11,7 @@ const listings = [
   { serviceName: 'Kaspa expert', network: 'kaspa:mainnet', amountSompi: '110566876', verified: true, probedAt: 1_000_000 - 240 },
   { serviceName: 'Pending', network: 'kaspa:testnet-10', amountSompi: '1000', verified: false, probedAt: 1_000_000 - 10 },
   { serviceName: 'Old', network: 'kaspa:testnet-10', amountSompi: '1000', verified: true, probedAt: 1_000_000 - 90_000 },
-  { serviceName: 'Deepgram', network: 'kaspa:mainnet', amountSompi: '6000000000', priceUsd: '0.5', verified: true, probedAt: 1_000_000 - 3000 },
+  { serviceName: 'Radar', network: 'kaspa:mainnet', amountSompi: '6000000000', priceUsd: '0.5', verified: true, probedAt: 1_000_000 - 3000 },
 ];
 const activity = { settlements: [
   { t: 1_000_000 - 60, txid: 'd01fc924fd48e3fb', cents: 5, capability: 'summarize' },
@@ -21,7 +21,7 @@ const activity = { settlements: [
 test('ticker events: settlements and passed probes, newest first, pending probes excluded, text an agent would recognise', () => {
   const ev = tickerEvents(listings, activity, 1_000_000 * 1000);
   assert.deepEqual(ev.map((e) => e.kind), ['settled', 'probe', 'probe', 'settled', 'probe']);
-  assert.equal(ev[2].text, '402 PROBE PASSED · Deepgram · $0.50/call in KAS · 50m ago', 'USD-pegged listings quote the dollar price, not the dust floor');
+  assert.equal(ev[2].text, '402 PROBE PASSED · Radar · $0.50/call in KAS · 50m ago', 'USD-pegged listings quote the dollar price, not the dust floor');
   assert.equal(ev[0].text, 'SETTLED 0.05 kUSD → summarize · d01fc924 · 1m ago');
   assert.equal(ev[1].text, '402 PROBE PASSED · Kaspa expert · 1.10566876 KAS · 4m ago');
   assert.equal(ev[3].text, 'SETTLED 0.10 kUSD → extract · 1f9df0a1 · 2h ago');
