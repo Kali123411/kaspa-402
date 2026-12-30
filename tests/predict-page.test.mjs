@@ -15,38 +15,51 @@ test('the testnet disclaimers are the shared ones, verbatim, and the fixture lin
   assert.match(read('lib/story.js'), /research: 'TN10 testnet research software\. Not audited\. Not a product\. Not for real value\.'/);
   assert.match(read('lib/story.js'), /advice: 'Not financial advice\.'/);
   assert.match(page, /import \{ DISCLAIMERS, LINKS \} from '\.\.\/lib\/story'/);
-  assert.ok(page.split('{DISCLAIMERS.research} {DISCLAIMERS.advice}').length >= 3, 'in the margin note and in the notice under the heading');
+  // owner, 2026-12-30: the boxed warning at the top carries the fixture line and both disclaimers; Details repeats them
+  // (the margin note's copy was dropped so that on a phone the markets show on the first screen)
+  assert.ok(page.split('{DISCLAIMERS.research} {DISCLAIMERS.advice}').length >= 3, 'in the top box and in Details');
   assert.equal(copy.FIXTURE, 'TEST FIXTURE — prices signed by a test key, not a real oracle');
   assert.equal(copy.TRUST, 'test fixture: one test key decides');
-  // the open-markets table, the bet form, the positions table and the other-markets table each carry it
-  assert.ok(page.split('{FIXTURE}').length - 1 >= 5, 'the fixture line on every market row and view');
+  const main = page.slice(page.indexOf('<main'));
+  assert.ok(main.indexOf('{TOP_WARNING}') > 0 && main.indexOf('{TOP_WARNING}') < main.indexOf('<h2 className={H2}>Markets</h2>'), 'the warning comes before the markets');
+  assert.ok(main.indexOf('{FIXTURE}. {DISCLAIMERS.research} {DISCLAIMERS.advice}') < main.indexOf('<h2 className={H2}>Markets</h2>'), 'the fixture line is in the top box');
+  assert.equal(copy.TOP_WARNING, 'Test market on Kaspa testnet-10. Test KAS only, with no value. The price that decides each market is published by one test key that we run: it is not an independent oracle.');
+  // a short label on every market row and view: open markets (table and phone cards), closed markets, the bet, my
+  // bets (table and phone cards)
+  assert.equal(copy.TEST_MARKET, 'Test market');
+  assert.ok(page.split('{TEST_MARKET}').length - 1 >= 7, 'the Test market label on every market row and view');
+  // the price source in the bet's Details is the fixture line
+  assert.ok(page.includes("['price source', TRUST, FIXTURE]"));
 });
 test('the terms are shown before a bet is signed, and the late and refund rules in the approved words', () => {
   assert.equal(copy.FEE_RULE, '2 % of the losing side’s stakes; your stake is never charged');
   assert.equal(copy.BOUNTY_RULE, 'paid out of the fee, not out of stakes');
   for (const field of ["['fee', FEE_RULE", "['opening fee'", "['fee recipient'", "['caller bounties'", "['betting ends'", "['late bets', LATE_RULE"]) assert.ok(page.includes(field), field);
-  assert.ok(page.indexOf("['fee', FEE_RULE") < page.indexOf('Sign and hand to the relay'), 'the terms come before the button');
-  assert.equal(copy.lateText(5, 4), 'This bet was accepted at DAA 5, after betting ended at DAA 4. A late bet takes no part in the result. You get your stake back in full, whichever side won.');
+  // the terms sit in the bet's Details (closed), before the form and its button
+  assert.ok(page.indexOf("['fee', FEE_RULE") < page.indexOf('>Place bet</button>'), 'the terms come before the button');
+  assert.ok(page.indexOf('{DETAILS}: fee, bounties, scripts, price rule') < page.indexOf('>Place bet</button>'));
+  assert.equal(copy.lateText('04:18', '04:17'), 'This bet was accepted at 04:18 (your time), after betting ended at 04:17. A late bet takes no part in the result. You get your stake back in full, whichever side won.');
+  assert.ok(page.includes('lateText(clock(x.accepted_daa, p.daa), clock(x.betting_ended_daa, p.daa))'));
   assert.ok(page.includes('Refund this market') && page.includes('{REFUND_RULE}'));
   // the refund button is decided by the page's own reading of the market's checked state
   assert.doesNotMatch(page + hook + read('lib/predict/api.mjs').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n'), /\.refundable\b/);
 });
 test('a full network is said in fixed words, with the keeper’s figures', () => {
   assert.equal(copy.busyText(23.1), 'The network is busy: it asks about 23.1 times the usual fee. Transactions take longer than usual.');
-  assert.equal(copy.relayOffText('0.06 KAS', '1.3403 KAS'), 'The relay cannot place bets now: a bet carries a fee allowance of 0.06 KAS and a sweep costs about 1.3403 KAS. A sweep of your own from this page is paid from the same allowance and would wait as well. Nothing leaves a wallet for a bet that is not placed.');
+  assert.equal(copy.relayOffText('0.06 KAS', '1.3403 KAS'), 'The relay cannot place bets now: a bet carries a fee allowance of 0.06 KAS and placing it costs about 1.3403 KAS. A bet you submit yourself from this page is paid from the same allowance and would wait as well. Nothing leaves a wallet for a bet that is not placed.');
   assert.equal(copy.NO_MARKET, 'No market is open: the operator’s opening transaction is waiting for the network.');
-  assert.equal(copy.awaitingText(52_100, 'in 55 min'), 'The result is waiting for the price. If it is not in by DAA 52100 (in 55 min), anyone may refund the market: every stake is then given back and nothing is decided.');
+  assert.equal(copy.awaitingText('05:22', 'in 55 min'), 'The result is waiting for the price. If it is not in by 05:22 (your time, in 55 min), anyone may refund the market: every stake is then given back and nothing is decided.');
   assert.equal(copy.absentText('the keeper has not reported to the gate for 120 s'), 'Markets are paused: the operator’s keeper is not running (the keeper has not reported to the gate for 120 s). This test runs in week-long stretches, with pauses between them. While it is paused no market opens, no price is published and the relay places no bets. Stakes already in markets are safe; you can still settle and refund yourself.');
-  for (const used of ['{busyText(full.times)}', 'relayOffText(kas(full.relayOff.allowance), kas(full.relayOff.cost))', '{NO_MARKET}', 'awaitingText(deadline, fromNow(deadline, p.daa))', '{absentText(full.absent)}']) assert.ok(page.includes(used), used);
+  for (const used of ['{busyText(full.times)}', 'relayOffText(kas(full.relayOff.allowance), kas(full.relayOff.cost))', '{NO_MARKET}', 'awaitingText(clock(deadline, p.daa), fromNow(deadline, p.daa))', '{absentText(full.absent)}']) assert.ok(page.includes(used), used);
   // a busy network: the allowance follows the fee up to the contract's ceiling, the page says so, and the figure it
   // shows is the one the bet coin is made with (owner, 2026-12-11)
   assert.equal(copy.dearAllowanceText('0.06 KAS', '0.1 KAS'), 'The network asks more than the usual fee, so this bet carries a larger fee allowance than the usual 0.06 KAS. It is never above 0.1 KAS, and all of it is spent on the sweep, whatever the sweep costs.');
   assert.ok(page.includes('const allowance = betAllowance(p.status, usual, ceiling);'));
-  assert.ok(page.includes('and a fee allowance of {kas(allowance)}.') && page.includes('{allowance > usual && `${dearAllowanceText(kas(usual), kas(ceiling))} `}'));
+  assert.ok(page.includes('and a fee allowance of {kas(allowance)} for the transaction that places it.') && page.includes('{allowance > usual && `${dearAllowanceText(kas(usual), kas(ceiling))} `}'));
   assert.ok(page.includes('p.actions[how](market.id, side, stake.sompi, setProgress, allowance)'), 'the allowance shown is the allowance used');
   assert.ok(hook.includes("const value = stake + 100_000_000 + allowance;") && hook.includes("ask({ do: 'bet_coin', secret, coin: all[0], stake, allowance })"));
   // the relay's button is off when the relay would refuse the bet
-  assert.ok(page.includes('disabled={!stake.sompi || !!progress || !!full.relayOff || !!full.absent}>Sign and hand to the relay'));
+  assert.ok(page.includes('disabled={!stake.sompi || !!progress || !!full.relayOff || !!full.absent}>Place bet</button>'));
 });
 test('no claim about what a bet pays, and no usage figures', () => {
   const banned = /\b(yield|APY|APR|profit|profits|earn|earns|earnings|returns?|guaranteed|guarantee|volume|bets placed|users|winnings|jackpot|risk-free)\b/i;
@@ -63,7 +76,7 @@ test('it follows the site: the shared wallet session, the Ledger grammar, one fi
   assert.doesNotMatch(page, /IDLE_LOCK_MS|setInterval\(check/);
   assert.match(page, /from '\.\.\/components\/Ledger'/);
   assert.match(page, /<title>Prediction market \(testnet\) — k402<\/title>/);
-  assert.equal(page.split('className={primary}').length - 1, 1, 'one filled accent button: signing the bet');
+  assert.equal(page.split('className={primary}').length - 1, 1, 'one filled accent button: placing the bet');
   assert.doesNotMatch(page + hook, /lucide-react|framer-motion|rounded-(2xl|xl|lg|md)|animate-spin|<footer/);
   assert.match(page, /'kusd\.wallet\.v1'/, 'the site’s one TN10 wallet');
 });
@@ -92,7 +105,7 @@ test('a bet that cannot be placed says why, by the button (owner, 2026-12-15)', 
   // each thing that turns the relay's button off has its sentence inside the form
   const form = page.slice(page.indexOf('<form className="max-w-[60ch] space-y-3"'), page.indexOf('</form>', page.indexOf('<form className="max-w-[60ch] space-y-3"')));
   for (const said of ['relayOffText(', '{relayAbsentText(full.absent)}', '{gateAwayText(p.status.unreachable)}', '{gateRefusedText(p.status.refused)}', '{stake.error}', '{progress}']) assert.ok(form.includes(said), said);
-  assert.equal(copy.relayAbsentText('x'), 'The relay cannot place this bet now: markets are paused (x). “Sweep it myself” still works.');
+  assert.equal(copy.relayAbsentText('x'), 'The relay cannot place this bet now: markets are paused (x). “Submit it myself”, under Advanced, still works.');
   assert.match(copy.gateRefusedText('too many requests'), /several tabs\. Nothing has left your wallet\.$/);
 });
 
@@ -152,13 +165,16 @@ test('the page’s own wallet: no recovery said before it is made, the passphras
 
 test('sweeping a bet of your own is two clicks, and a cancel is offered in between (owner, 2026-12-30)', () => {
   // the first click makes the bet coin and stops; the sweep is its own action, with the coin it is given
-  assert.ok(page.includes("onClick={() => act('prepare')}>Sweep it myself instead</button>"));
+  // owner, 2026-12-30: the own sweep is "Submit it myself", under Advanced
+  assert.ok(page.includes("onClick={() => act('prepare')}>Submit it myself</button>"));
+  const adv = page.slice(page.indexOf('<summary className="cursor-pointer text-[14px] text-gray-300">{ADVANCED}</summary>'));
+  assert.ok(adv.indexOf("act('prepare')") > 0 && adv.indexOf("act('prepare')") < adv.indexOf('</details>'), 'inside the Advanced disclosure');
   assert.doesNotMatch(page, /act\('sweep'\)/);
   const prepare = hook.slice(hook.indexOf('prepare: async'), hook.indexOf('sweepCoin: async'));
   assert.ok(prepare.includes('await betCoin(stake, say, allowance)') && !/submit\(|sign_bet|self_sweep|sweep_signed/.test(prepare), 'making the coin sends nothing else');
   assert.ok(hook.includes('sweepCoin: async (id, side, stake, coin, say) => {'));
-  assert.ok(page.includes('>Sweep it into this market</button>') && page.includes("onClick={() => finish('cancel')}>Cancel: back to the wallet</button>"));
-  assert.equal(copy.sweepReadyText('2.06 KAS', '1 KAS', '0.06 KAS'), 'The bet coin is made: 2.06 KAS, the stake of 1 KAS, 1 KAS held by the Position and given back when it is settled, and a fee allowance of 0.06 KAS. Nothing is signed yet and the coin is still in your wallet: sweep it into this market, or cancel to take it back.');
+  assert.ok(page.includes('>Submit it into this market</button>') && page.includes("onClick={() => finish('cancel')}>Cancel: back to the wallet</button>"));
+  assert.equal(copy.sweepReadyText('2.06 KAS', '1 KAS', '0.06 KAS'), 'The bet coin is made: 2.06 KAS, the stake of 1 KAS, the 1 KAS deposit (returned win or lose), and a fee allowance of 0.06 KAS. Nothing is signed yet and the coin is still in your wallet: submit it into this market, or cancel to take it back.');
 });
 
 test('bet coins: the page’s own, and apart from them the coins that only have a bet coin’s amount; what a cancel does is said by each (owner, 2026-12-30)', () => {
@@ -176,4 +192,56 @@ test('bet coins: the page’s own, and apart from them the coins that only have 
   // the relay's word on a relayed bet comes from the gate, by the bet's number
   assert.ok(hook.includes('gate(GATE_URL, `/v1/bets/${n}`)'));
   assert.ok(hook.includes("note(coin, { market: id, side, stake, how: 'relay', relayed: queued.body.id });"));
+});
+
+test('plain words: Above and Below, Place bet, Collect, the deposit, Room left, local times, and the order of the page (owner, 2026-12-30)', () => {
+  for (const said of ['> Above <', '> Below <', '>Place bet</button>', '>Collect</button>', '<th className={head}>Room left</th>', "{m.id === (picked && picked.id) ? 'Chosen' : 'Bet'}"]) assert.ok(page.includes(said), said);
+  assert.doesNotMatch(page, />Settle<|Sign and hand to the relay|Sweep it myself instead|terms and bet/, 'the old labels are gone');
+  assert.equal(copy.DEPOSIT, 'deposit, returned win or lose');
+  assert.ok(page.split('{DEPOSIT}').length - 1 >= 3, 'the deposit is named where a bet is shown');
+  // the question in the browser's time, the DAA numbers under Details
+  assert.ok(page.split('plainQuestion(').length - 1 >= 6 && !/\{question\(m\)\}|\{question\(market\)\}<\/h3>/.test(page));
+  assert.ok(page.includes("['window', `DAA ${market.start_daa} to ${market.start_daa + WINDOW_DAA}`, question(market)]"));
+  // the sections: markets, bet, my bets, wallet, details (closed)
+  const order = ['>Markets</h2>', '>Bet</h2>', '>My bets</h2>', '>Wallet</h2>', '{DETAILS}: keeper, node, price and pins'].map((x) => page.indexOf(x));
+  assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), `order ${order}`);
+  assert.doesNotMatch(page, /<details[^>]*\bopen\b/, 'every disclosure starts closed');
+  // the keeper's pins and the bet's bounties and scripts are inside closed Details
+  const details = page.slice(page.indexOf('{DETAILS}: keeper, node, price and pins'));
+  for (const f of ["['market build'", "['factory'", "['mock oracle'", "['client module'"]) assert.ok(details.includes(f), f);
+  const betDetails = page.slice(page.indexOf('{DETAILS}: fee, bounties, scripts, price rule'), page.indexOf('</details>', page.indexOf('{DETAILS}: fee, bounties, scripts, price rule')));
+  for (const f of ["['caller bounties'", "['fee recipient'", '{PRICE_RULE}']) assert.ok(betDetails.includes(f), f);
+});
+
+test('the price rule says how the window’s price is decided, as the keeper and the contract do it (owner, 2026-12-30)', () => {
+  // kaspa-predict harness/src/service/venues.rs (four venues), price.rs (2 %, two that agree, the median of the
+  // samples), mod.rs (every 300 DAA, at least 10), contracts/predict_mock_price.ag (price >= threshold; invalid refunds)
+  assert.equal(copy.PRICE_RULE, 'How the price is decided: every 30 seconds during the window, our keeper reads the KAS price at four exchanges (Kraken, KuCoin, Gate and MEXC), leaves out any that is more than 2 % from the middle one, and takes the middle of the rest (a reading needs at least two exchanges that agree). The window’s price is the middle (median) of those readings. It needs at least 10 of them, out of about 20; with fewer, no price is published and every stake is given back. A price exactly at the line counts as above.');
+  // what collecting yourself costs, and that the keeper's collect is free and takes nothing from the payout
+  // (contracts/predict_mock_price.ag:181-186; keeper.rs:1044-1046: its own funding coin pays, bounty 0)
+  assert.equal(copy.COLLECT_FEE, 'about 0.04 KAS');
+  assert.equal(copy.COLLECT_TEXT, 'Collect sends your share and your deposit to this wallet now, for a network fee of about 0.04 KAS paid from this wallet. Or wait: our keeper collects for everyone about 30 minutes after the result, free to you. It pays that fee from its own coins and takes nothing from what you are paid.');
+  assert.ok(page.includes('>Collect</button><span className="text-[12px] text-gray-500">fee {COLLECT_FEE}; free if you wait for our keeper</span>'), 'beside the button');
+});
+
+test('each market says when its line was set and that it is not the current price; a public price page is linked, not fetched (owner, 2026-12-30)', () => {
+  assert.equal(copy.lineSetText('01:17'), 'Line set at 01:17 (your time) from our keeper’s reading then; not the current price.');
+  assert.equal(copy.LINE_SET_EARLIER, 'Line set when this market opened, from our keeper’s reading then; not the current price.');
+  assert.ok(page.split('<LineSet ').length - 1 >= 3, 'in the table, the phone cards and the bet');
+  // a plain link, opened in a new tab with no referrer; the address lives in lib/story.js, so no host is in the page
+  assert.ok(page.includes('href={LINKS.kasPrice} target="_blank" rel="noreferrer"'));
+  assert.match(read('lib/story.js'), /kasPrice: 'https:\/\/www\.coingecko\.com\/en\/coins\/kaspa'/);
+  assert.doesNotMatch(page + hook, /fetch\([^)]*kasPrice|coingecko\.com/i, 'the page never asks the price page for anything');
+});
+
+test('the one figure of what a bet gets back: the estimate before Place bet, labelled, from the pools as they are (owner, 2026-12-30)', () => {
+  assert.equal(copy.ESTIMATE_LABEL, 'If the pools stay as they are now');
+  assert.equal(copy.estimateWin('Above', '1.49 KAS', '1 KAS', '0.49 KAS'), 'If Above is right: 1.49 KAS back (your stake of 1 KAS and 0.49 KAS from the other side’s pool, after the 2 % fee).');
+  assert.match(copy.emptyText('Below'), /^Nobody has bet Below yet\. If it stays that way, your stake comes back whatever the price/);
+  // the estimate is made and shown only inside the bet form, under its label, next to the button that places the bet
+  const form = page.slice(page.indexOf('<form className="max-w-[60ch] space-y-3"'), page.indexOf('</form>', page.indexOf('<form className="max-w-[60ch] space-y-3"')));
+  for (const x of ['{ESTIMATE_LABEL}', 'estimateWin(', '{ESTIMATE_NOTE}', '>Place bet</button>']) assert.ok(form.includes(x), x);
+  assert.equal(page.split('estimate(').length - 1, 1, 'computed in one place');
+  assert.equal(page.split('{ESTIMATE_LABEL}').length - 1, 1, 'labelled once, in the bet form');
+  for (const x of ['estimateWin(', 'estimateLose(', 'emptyText(']) assert.ok(page.indexOf(x) > page.indexOf('{ESTIMATE_LABEL}'), `${x} under its label`);
 });

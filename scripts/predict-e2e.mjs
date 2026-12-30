@@ -68,22 +68,28 @@ try {
   }
   out.wallet = (await find(b, /kaspatest:q[a-z0-9]{50,}/))[0];
   await find(b, /balance\s+[\d.,]+ KAS/);
+  // Details and Advanced are closed disclosures (owner, 2026-12-30): open them all before reading them
+  const openAll = () => b.evaluate(`document.querySelectorAll('details').forEach((d) => { d.open = true; }); true`);
+  await openAll();
   out.daa = Number((await find(b, /virtual DAA (\d+)/))[1]);
-  const inRow = (label) => b.evaluate(`(() => { const r = [...document.querySelectorAll('tr')].find(r => r.innerText.includes('DAA ${start}') && [...r.querySelectorAll('button')].some(x => x.textContent.trim() === ${JSON.stringify(label)})); if (!r) throw new Error('no row with ' + ${JSON.stringify(label)}); [...r.querySelectorAll('button')].find(x => x.textContent.trim() === ${JSON.stringify(label)}).click(); return true; })()`);
+  // a market's row (or phone card) carries its window's start DAA as data-start: the words show local times only
+  const inRow = (label) => b.evaluate(`(() => { const r = [...document.querySelectorAll('[data-start]')].find(r => r.dataset.start === '${start}' && r.offsetParent !== null && [...r.querySelectorAll('button')].some(x => x.textContent.trim() === ${JSON.stringify(label)})); if (!r) throw new Error('no row with ' + ${JSON.stringify(label)}); [...r.querySelectorAll('button')].find(x => x.textContent.trim() === ${JSON.stringify(label)}).click(); return true; })()`);
   if (action === 'relay' || action === 'sweep' || action === 'cancel') {
-    await inRow('terms and bet');
+    await inRow('Bet');
+    await openAll();
     await find(b, /fee\s+2 % of the losing side’s stakes; your stake is never charged/);
     if (side === 'below') await b.evaluate(`document.querySelectorAll('input[type=radio]')[1].click()`);
-    await find(b, /Leaves the wallet: 2\.06 KAS/);
+    await find(b, /Leaves the wallet now: 2\.06 KAS/);
     if (action === 'sweep') {
       // two steps: the bet coin, then the sweep (owner, 2026-12-30)
-      await b.click('Sweep it myself instead');
+      await openAll();
+      await b.click('Submit it myself');
       await find(b, /The bet coin is made|Not sent: /, 180000);
-      if (/The bet coin is made/.test(await b.evaluate('document.body.innerText'))) await b.click('Sweep it into this market');
+      if (/The bet coin is made/.test(await b.evaluate('document.body.innerText'))) await b.click('Submit it into this market');
       const m = await find(b, /(?:Sent: ([0-9a-f]{64}))|(?:Not sent: (.*))/, 180000);
       Object.assign(out, m[1] ? { txid: m[1], page: `Sent: ${m[1]}` } : { error: m[2] });
     } else {
-      await b.click('Sign and hand to the relay');
+      await b.click('Place bet');
       const m = await find(b, /(?:The relay has the bet \(number (\d+)\))|(?:Not sent: (.*))/, 180000);
       if (!m[1]) out.error = m[2];
       else {
@@ -108,8 +114,8 @@ try {
       }
     }
   } else if (action === 'settle') {
-    await b.click('Settle');
-    const m = await find(b, /Settle: (?:sent ([0-9a-f]{64})|not sent\. (.*))/, 180000);
+    await b.click('Collect');
+    const m = await find(b, /Collect: (?:sent ([0-9a-f]{64})|not sent\. (.*))/, 180000);
     Object.assign(out, m[1] ? { txid: m[1], page: m[0] } : { error: m[2] });
   } else if (action === 'refund') {
     await inRow('Refund this market');

@@ -117,3 +117,32 @@ test('a failed lookup is asked once more before it is shown; a POST and a refusa
   assert.equal((await gate('http://g', '/v1/tx', { a: 1 }, { fetcher: f.fetcher, wait: 0 })).code, 503);
   assert.deepEqual(f.calls, ['POST'], 'a transaction or a bet is never sent twice by the page');
 });
+
+// owner, 2026-12-30: the estimate before Place bet uses the deployed contract's own sums
+// (kaspa-predict contracts/predict_mock_price.ag: settle, prize = losing − losing·fee/10000; a winner gets
+// stake + (stake/STAKE_UNIT)·prize/winning_units, both rounded down; resolve: a side with no stake cannot win)
+test('the estimate matches what the chain paid', async () => {
+  const { estimate, KAS: K } = await import('../lib/predict/api.mjs');
+  const m = (a, b) => ({ above_committed: a, above_pending: 0, below_committed: b, below_pending: 0 });
+  // window 2352 (TN10, 2026-12-28): 1 above, 1 below, above won, paid 1.98 KAS to the 1 KAS above position
+  assert.equal(estimate(m(0, K), 0, K, 200).ifWin, 198_000_000);
+  // window 2370: 3 above, 1 below, below won, paid 3.94 KAS to the 1 KAS below position
+  assert.equal(estimate(m(3 * K, 0), 1, K, 200).ifWin, 394_000_000);
+  // window 2652: only above; each 1 KAS position got its stake back (2.00 KAS with the deposit)
+  const empty = estimate(m(K, 0), 0, K, 200);
+  assert.deepEqual([empty.ifWin, empty.ifLose, empty.otherEmpty, empty.fee], [K, K, true, 0]);
+  // pending stakes count; rounding is down, to the sompi
+  assert.equal(estimate({ above_committed: K, above_pending: K, below_committed: 0, below_pending: 100_000_000 }, 1, 333_000_000, 200).ifWin, 333_000_000 + Math.floor((3330 * (200_000_000 - 4_000_000)) / 4330));
+  assert.equal(estimate(m(K, K), 0, K, 200).ifLose, 0, 'a loser gets nothing from the market');
+});
+test('local times, the plain question and when the line was set', async () => {
+  const { clockOf, plainQuestion, lineSetDaa } = await import('../lib/predict/api.mjs');
+  const now = Date.UTC(2026, 11, 30, 4, 0, 0);
+  assert.equal(clockOf(1600, 1000, now).getTime(), now + 60_000, 'ten DAA a second');
+  const q = plainQuestion({ start_daa: 11_200, threshold_micro_usd: 21_300 }, 1000, now);
+  assert.match(q, /^Will KAS’s price over .+–.+ \(your time\) be at or above \$0\.0213\?$/);
+  // the opening's DAA is known only while the market's last transaction is its opening
+  assert.equal(lineSetDaa({ opened_by: 'a', last_tx: 'a', accepted_daa: 5 }), 5);
+  assert.equal(lineSetDaa({ opened_by: 'a', last_tx: 'b', accepted_daa: 5 }), null);
+  assert.equal(lineSetDaa({}), null);
+});
