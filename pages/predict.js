@@ -7,30 +7,41 @@ import { DISCLAIMERS, LINKS } from '../lib/story';
 import { Facts, H1, H2, LINK, PAGE, Section, notice } from '../components/Ledger';
 import useWalletSession from '../components/kusd/app/useWalletSession';
 import { newSecret, sealSecret, openSecret } from '../lib/kusd/app/keystore.mjs';
+import { current, retire, setCurrent, readWalletFile, downloadWalletFile, WALLET_FILE } from '../lib/kusd/app/wallet-store.mjs';
+import EarlierWallets from '../components/kusd/app/EarlierWallets';
 import { input, primary, secondary } from '../components/kusd/app/ui';
 import usePredict, { GATE_URL } from '../components/predict/usePredict';
-import { FIXTURE, TRUST, STAGE, FEE_RULE, BOUNTY_RULE, LATE_RULE, SIGNED_BET_RULE, REFUND_RULE, INDEX_TRUST, NO_MARKET, lateText, busyText, relayOffText, absentText, awaitingText, dearAllowanceText, RUNS, REPORT, WALLETS, TEST_KAS, relayAbsentText, gateAwayText, gateRefusedText } from '../lib/predict/copy.mjs';
-import { KAS, betAllowance, congestion, fromNow, isBetCoin, kas, parseStake, phase, question, reason, usd } from '../lib/predict/api.mjs';
+import { FIXTURE, TRUST, STAGE, FEE_RULE, BOUNTY_RULE, LATE_RULE, SIGNED_BET_RULE, REFUND_RULE, INDEX_TRUST, NO_MARKET, lateText, busyText, relayOffText, absentText, awaitingText, dearAllowanceText, RUNS, REPORT, WALLETS, TEST_KAS, relayAbsentText, gateAwayText, gateRefusedText, NO_RECOVERY, SHARED_WALLET, BACKUP_NOW, START_OVER, sweepReadyText, BET_COINS, cancelText, RELAYED_WAITING, MAYBE_BET_COINS, MAYBE_BET_COIN_TEXT } from '../lib/predict/copy.mjs';
+import { KAS, betAllowance, congestion, fromNow, kas, parseStake, phase, question, reason, usd } from '../lib/predict/api.mjs';
 import { FACTORY, MARKET_BUILD, ORACLE_ID, WASM_SOURCE } from '../lib/predict/pins.mjs';
+import { CANCEL_FEE, mayBeBetCoins } from '../lib/predict/betcoins.mjs';
+// what a cancel costs, to the sompi: 0.002126 KAS (kas() would round it to four places)
+const cancelFee = `${CANCEL_FEE / KAS} KAS`;
 
 import { detect, EXTENSIONS } from '../lib/predict/extensions.mjs';
-const WALLET_KEY = 'kusd.wallet.v1';   // the site's one TN10 wallet, shared with /kusd/app and /market
-const stored = () => { try { return JSON.parse(window.localStorage.getItem(WALLET_KEY) || 'null'); } catch { return null; } };
+// the site's one TN10 wallet ('kusd.wallet.v1'), shared with /kusd/app and /market; replaced wallets are put aside
+const stored = () => { try { return current(window.localStorage); } catch { return null; } };
 const cell = 'border-b border-gray-800 py-2.5 pr-4 align-baseline';
 const head = 'border-b border-gray-100 py-2 pr-4 text-left font-mono text-[12px] font-normal text-gray-500';
 
 function Wallet({ p, session }) {
   const [pass, setPass] = useState('');
+  const [again, setAgain] = useState('');
   const [hexKey, setHexKey] = useState('');
-  const [mode, setMode] = useState('create');
+  const [mode, setMode] = useState('create');   // 'create' | 'import' | 'file'
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState(false);      // made or imported here just now: the backup is offered
+  const [leaving, setLeaving] = useState(false);
+  const [version, setVersion] = useState(0);    // the stored wallet changed: read it again
   const blob = typeof window === 'undefined' ? null : stored();
+  const changed = () => { setVersion((v) => v + 1); setLeaving(false); };
   const run = async (work) => {
     setError(null);
     setBusy(true);
-    try { await work(); setPass(''); setHexKey(''); } catch (e) { setError(reason(e)); } finally { setBusy(false); }
+    try { await work(); setPass(''); setAgain(''); setHexKey(''); } catch (e) { setError(reason(e)); } finally { setBusy(false); }
   };
+  const earlier = <EarlierWallets version={`${version}:${blob ? blob.ct : ''}`} onChange={() => { session.lock(); changed(); }} />;
   if (session.wallet) {
     const balance = p.coins.reduce((sum, c) => sum + c.coin.utxo.amount, 0);
     return (
@@ -40,47 +51,87 @@ function Wallet({ p, session }) {
           ['balance', kas(balance), `${p.coins.length} coin${p.coins.length === 1 ? '' : 's'}`],
           ['a 1 KAS bet needs', kas(2.26 * KAS), 'the stake, 1 KAS held by the Position and given back when it is settled, a fee allowance (more when the network is busy, never above 0.1 KAS), and the split’s own fee'],
         ]} />
+        {!session.external && made && <p className={notice}>{BACKUP_NOW}</p>}
         <p className="text-[14px] text-gray-400">
           {TEST_KAS} The public <a className={LINK} href={LINKS.faucet} target="_blank" rel="noreferrer">testnet-10 faucet</a> gives test KAS as well.{' '}
           {session.external
             ? <>The key stays in {session.external.name}. This page builds each transaction, asks {session.external.name} for one signature at a time, and checks it before anything is sent.</>
             : <>The open key leaves this page&rsquo;s memory after 15 minutes without input.</>}
         </p>
-        <button type="button" className={secondary} onClick={session.lock}>{session.external ? `Disconnect ${session.external.name}` : 'Lock the wallet'}</button>
+        <div className="flex flex-wrap gap-3">
+          {!session.external && blob && <button type="button" className={secondary} onClick={() => downloadWalletFile(blob)}>Export wallet file</button>}
+          <button type="button" className={secondary} onClick={session.lock}>{session.external ? `Disconnect ${session.external.name}` : 'Lock the wallet'}</button>
+        </div>
       </div>
     );
   }
   if (blob) {
+    // the old wallet is put aside, never deleted (owner, 2026-12-30)
+    const startOver = () => run(async () => { retire(window.localStorage); setMode('create'); changed(); });
     return (
-      <form className="max-w-[46ch] space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => session.open(await openSecret(blob, pass))); }}>
-        <p className="text-[14px] text-gray-400">This browser holds the site&rsquo;s sealed TN10 wallet. Unlock it with its passphrase.</p>
-        <input className={input} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="passphrase" autoComplete="current-password" />
-        <button type="submit" className={secondary} disabled={busy || !pass || !p.ready}>{busy ? 'Unlocking…' : p.ready ? 'Unlock' : 'Loading the client module…'}</button>
+      <div className="max-w-[60ch] space-y-2">
+        <form className="max-w-[46ch] space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => session.open(await openSecret(blob, pass))); }}>
+          <p className="text-[14px] text-gray-400">This browser holds the site&rsquo;s sealed TN10 wallet. Unlock it with its passphrase.</p>
+          <input className={input} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="passphrase" autoComplete="current-password" />
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" className={secondary} disabled={busy || !pass || !p.ready}>{busy ? 'Unlocking…' : p.ready ? 'Unlock' : 'Loading the client module…'}</button>
+            <button type="button" className={secondary} onClick={() => setLeaving(true)}>Start a new wallet</button>
+          </div>
+        </form>
+        {leaving && (
+          <div className="space-y-3 border border-gray-700 p-3">
+            <p className="text-[14px] text-gray-300">{START_OVER}</p>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className={secondary} onClick={() => downloadWalletFile(blob)}>Export its file first</button>
+              <button type="button" className={secondary} disabled={busy} onClick={startOver}>Put it aside and start a new wallet</button>
+              <button type="button" className={secondary} onClick={() => setLeaving(false)}>Keep it</button>
+            </div>
+          </div>
+        )}
         {error && <p className={notice}>{error}</p>}
+        {earlier}
         <Extensions session={session} ready={p.ready} />
-      </form>
+      </div>
     );
   }
   const create = () => run(async () => {
     if (pass.length < 8) throw new Error('a passphrase has at least 8 characters');
+    if (pass !== again) throw new Error('the two passphrases differ');
     const secret = mode === 'create' ? newSecret((s) => p.validate(s)) : hexKey.trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(secret)) throw new Error('a wallet key is 64 hex characters');
     p.walletOf(secret);
-    window.localStorage.setItem(WALLET_KEY, JSON.stringify(await sealSecret(secret, pass)));
+    setCurrent(window.localStorage, await sealSecret(secret, pass));
+    setMade(true);
     session.open(secret);
   });
+  const openFile = (file) => run(async () => { setCurrent(window.localStorage, readWalletFile(await file.text())); changed(); });
+  const modes = [['create', 'Make a new key'], ['import', 'Import a key'], ['file', 'Open wallet file']];
   return (
-    <form className="max-w-[46ch] space-y-2" onSubmit={(e) => { e.preventDefault(); create(); }}>
+    <div className="max-w-[60ch] space-y-2">
       <p className="text-[14px] text-gray-400">
-        A testnet-10 wallet, made and kept in this browser only: the key is sealed with your passphrase and no server holds it.{' '}
-        <button type="button" className={LINK} onClick={() => setMode(mode === 'create' ? 'import' : 'create')}>{mode === 'create' ? 'Import a key instead' : 'Make a new key instead'}</button>
+        A testnet-10 wallet, made and kept in this browser only: the key is sealed with your passphrase and no server holds it. {SHARED_WALLET}
       </p>
-      {mode === 'import' && <input className={input} value={hexKey} onChange={(e) => setHexKey(e.target.value)} placeholder="64 hex characters" autoComplete="off" />}
-      <input className={input} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="a passphrase for this browser" autoComplete="new-password" />
-      <button type="submit" className={secondary} disabled={busy || !p.ready}>{busy ? 'Sealing…' : mode === 'create' ? 'Make the wallet' : 'Import the wallet'}</button>
+      <p className={notice}>{NO_RECOVERY}</p>
+      <div className="flex flex-wrap gap-4">
+        {modes.map(([m, label]) => <button key={m} type="button" className={LINK} disabled={mode === m} onClick={() => { setMode(m); setError(null); }}>{label}</button>)}
+      </div>
+      {mode === 'file' ? (
+        <label className="block max-w-[46ch] text-[14px] text-gray-400">
+          A wallet file exported from this page or from /kusd/app ({WALLET_FILE}). It opens with its own passphrase.
+          <input type="file" accept="application/json,.json" className="mt-2 block w-full min-w-0 text-[14px] text-gray-300" onChange={(e) => e.target.files?.[0] && openFile(e.target.files[0])} />
+        </label>
+      ) : (
+        <form className="max-w-[46ch] space-y-2" onSubmit={(e) => { e.preventDefault(); create(); }}>
+          {mode === 'import' && <input className={input} value={hexKey} onChange={(e) => setHexKey(e.target.value)} placeholder="64 hex characters" autoComplete="off" />}
+          <input className={input} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="a passphrase for this browser" autoComplete="new-password" />
+          <input className={input} type="password" value={again} onChange={(e) => setAgain(e.target.value)} placeholder="the same passphrase again" autoComplete="new-password" />
+          <button type="submit" className={secondary} disabled={busy || !p.ready || pass.length < 8 || pass !== again}>{busy ? 'Sealing…' : mode === 'create' ? 'Make the wallet' : 'Import the wallet'}</button>
+        </form>
+      )}
       {error && <p className={notice}>{error}</p>}
+      {earlier}
       <Extensions session={session} ready={p.ready} />
-    </form>
+    </div>
   );
 }
 
@@ -126,11 +177,33 @@ function Bet({ p, market, session, onDone }) {
   const full = congestion(p.status, allowance);
   const deadline = market.cell?.state?.refund_after;
   const awaiting = state.key === 'closed' && p.daa >= market.end_daa && Number.isInteger(deadline) ? ` ${awaitingText(deadline, fromNow(deadline, p.daa))}` : '';
+  // a bet coin made here for a sweep of the wallet's own and not yet swept: remembered in this browser, or the one
+  // just made (until the gate lists it)
+  const [made, setMade] = useState(null);
+  const [gone, setGone] = useState(null);   // the coin just swept or cancelled, until the gate's list catches up
+  const kept = p.betCoins.find((x) => x.record.market === market.id && x.record.how === 'sweep' && x.coin.outpoint !== gone);
+  const ready = kept ? { coin: kept.coin.coin, side: kept.record.side, stake: kept.record.stake } : made;
   const act = async (how) => {
     setResult(null);
     try {
       const done = await p.actions[how](market.id, side, stake.sompi, setProgress, allowance);
-      setResult(done.relayed != null ? { ok: `The relay has the bet (number ${done.relayed}). It shows under your positions once it is accepted on chain.`, relayed: done.relayed } : { ok: `Sent: ${done.txid}` });
+      if (done.coin) setMade({ coin: done.coin, side, stake: stake.sompi });
+      else setResult(done.relayed != null ? { ok: `The relay has the bet (number ${done.relayed}). It shows under your positions once it is accepted on chain.`, relayed: done.relayed } : { ok: `Sent: ${done.txid}` });
+      onDone?.();
+    } catch (e) {
+      setResult({ error: reason(e) });
+    } finally {
+      setProgress(null);
+    }
+  };
+  // the second step: sweep the coin into this market, or take it back
+  const finish = async (how) => {
+    setResult(null);
+    try {
+      const done = how === 'sweep' ? await p.actions.sweepCoin(market.id, ready.side, ready.stake, ready.coin, setProgress) : await p.actions.cancel(ready.coin);
+      setMade(null);
+      setGone(`(${ready.coin.outpoint.transactionId}, ${ready.coin.outpoint.index})`);
+      setResult({ ok: how === 'sweep' ? `Sent: ${done.txid}` : `Cancelled: ${done.txid}. The coin goes back to your wallet.` });
       onDone?.();
     } catch (e) {
       setResult({ error: reason(e) });
@@ -174,8 +247,19 @@ function Bet({ p, market, session, onDone }) {
           )}
           <p className="text-[14px] text-gray-400">
             The relay sweeps bets in the order they arrive.{' '}
-            <button type="button" className={LINK} disabled={!stake.sompi || !!progress} onClick={() => act('sweep')}>Sweep it myself instead</button>: your own transaction, paid by the same allowance.
+            <button type="button" className={LINK} disabled={!stake.sompi || !!progress || !!ready} onClick={() => act('prepare')}>Sweep it myself instead</button>: your own transaction, paid by the same allowance. The page makes the bet coin first and waits for you to sweep it or cancel it.
           </p>
+          {ready && (
+            <div className="space-y-2 border border-gray-700 p-3">
+              <p className="text-[14px] text-gray-300">
+                {ready.side === 0 ? 'at or above' : 'below'} {usd(market.threshold_micro_usd)}: {sweepReadyText(kas(ready.coin.utxo.amount), kas(ready.stake), kas(ready.coin.utxo.amount - ready.stake - KAS))} {cancelText(cancelFee)}
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <button type="button" className={secondary} disabled={!!progress} onClick={() => finish('sweep')}>Sweep it into this market</button>
+                <button type="button" className={secondary} disabled={!!progress} onClick={() => finish('cancel')}>Cancel: back to the wallet</button>
+              </div>
+            </div>
+          )}
           {progress && <p className="font-mono text-[13px] text-gray-300">{progress}</p>}
           {result?.ok && <p className={notice}>{result.ok}</p>}
           {result?.error && <p className={notice}>Not sent: {result.error}</p>}
@@ -207,7 +291,17 @@ export default function Predict() {
   const usual = p.module?.bet_allowance || 0;
   const ceiling = p.module?.max_bet_allowance || usual;
   const full = congestion(p.status, betAllowance(p.status, usual, ceiling));
-  const exactCoins = p.coins.filter((c) => isBetCoin(c.coin.utxo.amount, usual, ceiling));
+  // the bet coins this page made (lib/predict/betcoins.mjs), and apart from them the coins that only have a bet coin's
+  // amount: a payout can have it too, so those are listed as ones that may be a bet coin (owner, 2026-12-30)
+  const betCoins = p.betCoins;
+  const maybe = mayBeBetCoins(p.coins, p.records, p.mine.paid.map((x) => x.paid.txid), usual, ceiling);
+  // what the relay says of a relayed bet whose coin is still here: its own words, or that it waits for the sweep
+  // (the keeper's notes: "queued at the gate", "taken", "taken; waiting: …", "swept in transaction …", "dropped: …")
+  const relayWord = (n) => {
+    const s = p.relayed[n];
+    if (!s || /^(queued|taken$)/.test(s)) return RELAYED_WAITING;
+    return s.startsWith('taken; waiting: ') ? `${RELAYED_WAITING} (${s.slice('taken; waiting: '.length)})` : `relayed: ${s}`;
+  };
 
   return (
     <>
@@ -310,12 +404,29 @@ export default function Predict() {
                   </tbody>
                 </table>
               )}
-              {exactCoins.length > 0 && (
+              {betCoins.length > 0 && (
                 <div className="mt-6 space-y-2">
-                  <p className="text-[14px] text-gray-400">Bet coins this wallet still holds. {SIGNED_BET_RULE}</p>
-                  {exactCoins.map((c) => (
+                  <p className="text-[14px] text-gray-400">{BET_COINS} {SIGNED_BET_RULE} {cancelText(cancelFee)}</p>
+                  {betCoins.map(({ record, coin: c }) => {
+                    const m = p.markets.find((y) => y.id === record.market);
+                    const open = m && phase(m, p.daa).bets;
+                    return (
+                      <div key={c.outpoint} className="flex flex-wrap items-center gap-3 font-mono text-[13px] text-gray-200">
+                        <span>{kas(c.coin.utxo.amount)} · {record.side === 0 ? 'above' : 'below'} · {m ? question(m) : `${String(record.market).slice(0, 16)}…`} · {record.how === 'relay' ? (Number.isInteger(record.relayed) ? relayWord(record.relayed) : 'signed for the relay') : 'for a sweep of your own'}</span>
+                        {record.how === 'sweep' && open && <button type="button" className={secondary} onClick={() => run('Sweep', () => p.actions.sweepCoin(record.market, record.side, record.stake, c.coin, () => {}))}>Sweep it into this market</button>}
+                        <button type="button" className={secondary} onClick={() => run('Cancel', () => p.actions.cancel(c.coin))}>Cancel: back to the wallet</button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {maybe.length > 0 && (
+                <div className="mt-6 space-y-2">
+                  <h3 className="text-[14px] text-gray-200">{MAYBE_BET_COINS}</h3>
+                  <p className="text-[14px] text-gray-400">{MAYBE_BET_COIN_TEXT} {cancelText(cancelFee)}</p>
+                  {maybe.map((c) => (
                     <div key={c.outpoint} className="flex flex-wrap items-center gap-3 font-mono text-[13px] text-gray-200">
-                      <span>{kas(c.coin.utxo.amount)}</span>
+                      <span>{kas(c.coin.utxo.amount)} · {c.coin.outpoint.transactionId.slice(0, 16)}…:{c.coin.outpoint.index}</span>
                       <button type="button" className={secondary} onClick={() => run('Cancel', () => p.actions.cancel(c.coin))}>Cancel: back to the wallet</button>
                     </div>
                   ))}

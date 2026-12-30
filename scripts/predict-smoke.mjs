@@ -23,6 +23,7 @@ try {
   if (/did not fit this page’s pins/.test(text)) failures.push('a market from the gate failed the page’s own check');
   // a wallet: made in the browser, sealed, opened; its testnet address is shown
   await b.type('a passphrase for this browser', 'smoke-test-passphrase');
+  await b.type('the same passphrase again', 'smoke-test-passphrase');
   await b.click('Make the wallet');
   try { await b.waitFor(has(/kaspatest:q[a-z0-9]{50,}/), 60000); } catch { failures.push('the wallet did not open'); }
   try { await b.waitFor(has(/This wallet has no position\./), 30000); } catch { failures.push('positions were not read for the wallet'); }

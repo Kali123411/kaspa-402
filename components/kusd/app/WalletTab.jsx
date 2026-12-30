@@ -1,18 +1,23 @@
 // Create, import, unlock and export the TN10 wallet. The key is stored only as a passphrase-sealed blob
-// in this browser; the open key lives in page memory until the wallet locks.
+// in this browser; the open key lives in page memory until the wallet locks. A wallet that is replaced is put
+// aside, never deleted (lib/kusd/app/wallet-store.mjs).
 import { useState } from 'react';
 import { newSecret, sealSecret, openSecret } from '../../../lib/kusd/app/keystore.mjs';
+import { WALLET_KEY, current, retire, setCurrent, readWalletFile, downloadWalletFile } from '../../../lib/kusd/app/wallet-store.mjs';
+import EarlierWallets from './EarlierWallets';
 import { parseUsd } from '../../../lib/kusd/app/amounts.mjs';
 import { recipientKey } from '../../../lib/kusd/app/recipient.mjs';
 import { readStored, writeStored, NODE_KEY } from './useKusd';
 import { input, primary, secondary, kasText, usdText, Panel, AmountForm } from './ui';
 
-export const WALLET_KEY = 'kusd.wallet.v1';
+export { WALLET_KEY };
 const FAUCET = 'https://faucet-tn10.kaspanet.io/';
 
 export function storedWallet() {
-  try { return JSON.parse(readStored(WALLET_KEY) || 'null'); } catch { return null; }
+  try { return current(window.localStorage); } catch { return null; }
 }
+
+export const START_OVER = 'Start a new wallet? The current one is put aside, not deleted: its sealed copy stays in this browser under “Earlier wallets”, where you can export it or make it current again. Without its passphrase it cannot be opened, and its kUSD and KAS cannot be used. Every page of this site with a browser wallet uses this same wallet.';
 
 function CopyButton({ value, label = 'Copy' }) {
   const [done, setDone] = useState(false);
@@ -49,7 +54,7 @@ function NewWallet({ k, onOpen }) {
         k.walletOf(secret);
       }
       const blob = await sealSecret(secret, pass);
-      writeStored(WALLET_KEY, JSON.stringify(blob));
+      setCurrent(window.localStorage, blob);
       onOpen(secret);
     } catch (x) {
       setErr(x.message);
@@ -61,12 +66,10 @@ function NewWallet({ k, onOpen }) {
   const importFile = async (file) => {
     setErr(null);
     try {
-      const blob = JSON.parse(await file.text());
-      if (blob?.v !== 1 || !blob.ct) throw new Error();
-      writeStored(WALLET_KEY, JSON.stringify(blob));
+      setCurrent(window.localStorage, readWalletFile(await file.text()));
       onOpen(null);
-    } catch {
-      setErr('that file is not a kUSD wallet file');
+    } catch (x) {
+      setErr(x.message);
     }
   };
 
@@ -96,8 +99,8 @@ function NewWallet({ k, onOpen }) {
       )}
       {err && <p className="text-sm text-gray-200">{err}</p>}
       <p className="text-xs text-gray-500">
-        The key is made in this browser and stored here only, sealed with your passphrase. There is no recovery: export the wallet
-        file and keep the passphrase.
+        The key is made in this browser and stored here only, sealed with your passphrase. There is no recovery: nobody can reset a
+        forgotten passphrase. Export the wallet file and keep the passphrase.
       </p>
     </Panel>
   );
@@ -108,6 +111,7 @@ export function UnlockForm({ k, onOpen, onForget }) {
   const [pass, setPass] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [leaving, setLeaving] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -120,8 +124,10 @@ export function UnlockForm({ k, onOpen, onForget }) {
       setBusy(false);
     }
   };
-  const forget = () => {
-    if (window.confirm('Remove the wallet from this browser? Without an exported wallet file its kUSD and KAS are lost.')) onForget();
+  // the old wallet is put aside, never deleted (owner, 2026-12-30)
+  const startOver = () => {
+    setErr(null);
+    try { onForget(); setLeaving(false); } catch (x) { setErr(x.message); }
   };
   return (
     <Panel title="Unlock your wallet">
@@ -129,9 +135,19 @@ export function UnlockForm({ k, onOpen, onForget }) {
         <input className={input} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="passphrase" autoComplete="current-password" autoFocus />
         <div className="flex flex-wrap gap-2">
           <button type="submit" className={primary} disabled={busy || !pass || !k.kc()}>{busy ? 'Unlocking…' : k.kc() ? 'Unlock' : 'Loading the wallet code…'}</button>
-          <button type="button" className={secondary} onClick={forget}>Remove from this browser</button>
+          <button type="button" className={secondary} onClick={() => setLeaving(true)}>Start a new wallet</button>
         </div>
       </form>
+      {leaving && (
+        <div className="space-y-3 border border-gray-700 p-3">
+          <p className="text-sm text-gray-300">{START_OVER}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={secondary} onClick={() => { const b = storedWallet(); if (b) downloadWalletFile(b); }}>Export its file first</button>
+            <button type="button" className={secondary} onClick={startOver}>Put it aside and start a new wallet</button>
+            <button type="button" className={secondary} onClick={() => setLeaving(false)}>Keep it</button>
+          </div>
+        </div>
+      )}
       {err && <p className="text-sm text-gray-200">{err}</p>}
     </Panel>
   );
@@ -192,23 +208,21 @@ export default function WalletTab({ k, secret, wallet, onOpen, onLock, review })
     setStored(storedWallet());
     if (s) onOpen(s);
   };
+  // put aside, never deleted: the sealed copy stays in this browser (throws, changing nothing, if it cannot be kept)
   const forget = () => {
-    writeStored(WALLET_KEY, null);
+    retire(window.localStorage);
     setStored(null);
     onLock();
   };
+  const changed = () => { onLock(); setStored(storedWallet()); };
+  const earlier = <EarlierWallets onChange={changed} version={stored ? stored.ct : 'none'} />;
 
-  if (!stored) return <div className="space-y-4"><NewWallet k={k} onOpen={open} /><NodeSetting k={k} /></div>;
-  if (!secret || !wallet) return <div className="space-y-4"><UnlockForm k={k} onOpen={open} onForget={forget} /><NodeSetting k={k} /></div>;
+  if (!stored) return <div className="space-y-4"><NewWallet k={k} onOpen={open} />{earlier}<NodeSetting k={k} /></div>;
+  if (!secret || !wallet) return <div className="space-y-4"><UnlockForm k={k} onOpen={open} onForget={forget} />{earlier}<NodeSetting k={k} /></div>;
 
   const kasBalance = k.coins.reduce((s, c) => s + c.entry.amount, 0);
   const kusdBalance = (k.chain?.holders || []).reduce((s, h) => s + h.state.amount, 0);
-  const exportFile = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(stored, null, 2)], { type: 'application/json' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: 'kusd-wallet-tn10.json' });
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const exportFile = () => downloadWalletFile(stored);
   const faucet = async () => {
     try { await navigator.clipboard.writeText(wallet.address); } catch { /* clipboard blocked */ }
     window.open(FAUCET, '_blank', 'noopener,noreferrer');

@@ -4,9 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { gate, hex } from '../../lib/predict/api.mjs';
 import { PINNED, MARKET_BUILD } from '../../lib/predict/pins.mjs';
 import { signOne, bytesOf, SIGHASH_ALL, SIGHASH_SINGLE_ANYONECANPAY } from '../../lib/predict/extensions.mjs';
+import { load as loadBetCoins, remember, prune, held, signedForRelay } from '../../lib/predict/betcoins.mjs';
 
 export const GATE_URL = process.env.NEXT_PUBLIC_PREDICT_GATE || '';
 const POLL_MS = 3000;
+// the bet coins this page made are remembered in this browser (lib/predict/betcoins.mjs); storage that is blocked
+// means none is remembered, and none is offered for a cancel or a sweep
+const store = () => { try { return window.localStorage; } catch { return null; } };
 
 // `ext` is an extension wallet that keeps its own key ({extension, wallet}); with it `secret` is null and every
 // signature is asked of the extension, one at a time, and checked by the client module before anything is sent.
@@ -19,6 +23,8 @@ export default function usePredict(wallet, secret, ext = null) {
   const [daa, setDaa] = useState(0);
   const [mine, setMine] = useState({ positions: [], paid: [] });
   const [coins, setCoins] = useState([]);
+  const [records, setRecords] = useState([]);
+  const [relayed, setRelayed] = useState({});   // the relay's word on each relayed bet whose coin is still the wallet's
   const moduleRef = useRef(null);
   const sdkRef = useRef(null);
 
@@ -75,10 +81,21 @@ export default function usePredict(wallet, secret, ext = null) {
     if (wallet) {
       const [p, c] = await Promise.all([gate(GATE_URL, `/v1/positions?bettor=${wallet.xonly}`), gate(GATE_URL, `/v1/coins?script=${wallet.script}`)]);
       if (p.code === 200) setMine({ positions: p.body.positions, paid: p.body.paid });
-      if (c.code === 200) setCoins(c.body.coins);
+      if (c.code === 200) {
+        setCoins(c.body.coins);
+        let kept = [];
+        try { kept = prune(store(), wallet.address, c.body.coins); } catch { /* storage blocked */ }
+        setRecords(kept);
+        // the gate answers for a relayed bet by its number only: it has no lookup from a coin to a bet
+        const waiting = held(kept, c.body.coins).map((x) => x.record.relayed).filter(Number.isInteger);
+        const said = await Promise.all(waiting.map((n) => gate(GATE_URL, `/v1/bets/${n}`).then((b) => [n, b.code === 200 ? b.body.status : null], () => [n, null])));
+        setRelayed(Object.fromEntries(said));
+      }
     } else {
       setMine({ positions: [], paid: [] });
       setCoins([]);
+      setRecords([]);
+      setRelayed({});
     }
   }, [wallet, ask]);
   useEffect(() => {
@@ -125,11 +142,15 @@ export default function usePredict(wallet, secret, ext = null) {
     if (c.code !== 200) throw new Error(`the wallet’s coins could not be read: ${c.body?.error || `the gate answered ${c.code}`}`);
     return c.body.coins.map((x) => x.coin).sort((a, b) => b.utxo.amount - a.utxo.amount);
   }, [wallet]);
-  /** The exact bet coin for `stake`: one the wallet already holds, or split out now (and waited for). */
+  /** The exact bet coin for `stake`: one the wallet already holds, or split out now (and waited for). A coin the
+   *  relay may hold a signed bet for is never picked again: the relay could still place that bet. */
   const betCoin = useCallback(async (stake, say, allowance = module.bet_allowance) => {
     const value = stake + 100_000_000 + allowance;
+    let kept = [];
+    try { kept = loadBetCoins(store(), wallet.address); } catch { /* none remembered */ }
+    const fits = (c) => c.utxo.amount === value && !signedForRelay(kept, c);
     let all = await coinsNow();
-    let exact = all.find((c) => c.utxo.amount === value);
+    let exact = all.find(fits);
     if (exact) return exact;
     if (!all.length || all[0].utxo.amount < value + 20_000_000) throw new Error(`the wallet does not hold enough for this bet: its largest coin is ${((all[0]?.utxo.amount || 0) / 1e8).toFixed(4)} KAS and the bet coin with the split’s fee needs ${((value + 20_000_000) / 1e8).toFixed(2)} KAS in one coin`);
     say('splitting out the exact bet coin…');
@@ -139,11 +160,16 @@ export default function usePredict(wallet, secret, ext = null) {
       await new Promise((r) => setTimeout(r, 1500));
       // the coin is on its way: one lookup that fails does not end the wait
       try { all = await coinsNow(); } catch { continue; }
-      exact = all.find((c) => c.utxo.amount === value);
+      exact = all.find(fits);
     }
     if (!exact) throw new Error('the bet coin was not confirmed in a minute; nothing else was sent');
     return exact;
-  }, [module, coinsNow, submit, ask, secret, ext]);
+  }, [module, coinsNow, submit, ask, secret, ext, wallet]);
+  /** keep the record of a bet coin made for `market`, so the page offers it for a cancel (and, made for a sweep of
+   *  the wallet's own, for that sweep) after a reload too */
+  const note = useCallback((coin, what) => {
+    try { remember(store(), wallet.address, coin, what); setRecords(loadBetCoins(store(), wallet.address)); } catch { /* storage blocked */ }
+  }, [wallet]);
   const fresh = useCallback(async (id) => {
     const m = await gate(GATE_URL, `/v1/markets/${id}`);
     if (m.code !== 200) throw new Error(`the market could not be read: ${m.body?.error || `the gate answered ${m.code}`}`);
@@ -155,16 +181,25 @@ export default function usePredict(wallet, secret, ext = null) {
     /** sign a bet and hand it to the relay */
     relay: async (id, side, stake, say, allowance) => {
       const coin = await betCoin(stake, say, allowance);
+      note(coin, { market: id, side, stake, how: 'relay' });
       say('signing the bet…');
       const { market } = await fresh(id);
       const bet = ext ? await outsideBet(market, side, stake, coin, say) : ask({ do: 'sign_bet', secret, market: market.cell, side, stake, coin }).bet;
       const queued = await gate(GATE_URL, '/v1/bets', bet);
       if (queued.code !== 202) throw new Error(queued.body?.error || `the relay answered ${queued.code}`);
+      note(coin, { market: id, side, stake, how: 'relay', relayed: queued.body.id });
       return { relayed: queued.body.id };
     },
-    /** the wallet's own sweep; if someone else's transaction took the market's output first, once more */
-    sweep: async (id, side, stake, say, allowance) => {
+    /** for a sweep of the wallet's own: make the bet coin and stop. The sweep is a second click (sweepCoin), and
+     *  until then the coin is the wallet's and can be cancelled (owner, 2026-12-30) */
+    prepare: async (id, side, stake, say, allowance) => {
       const coin = await betCoin(stake, say, allowance);
+      note(coin, { market: id, side, stake, how: 'sweep' });
+      return { coin };
+    },
+    /** the wallet's own sweep of a bet coin it holds; if someone else's transaction took the market's output first,
+     *  once more */
+    sweepCoin: async (id, side, stake, coin, say) => {
       for (let attempt = 0; ; attempt += 1) {
         say('building the sweep…');
         const { market } = await fresh(id);
@@ -192,5 +227,6 @@ export default function usePredict(wallet, secret, ext = null) {
     },
     betStatus: async (id) => (await gate(GATE_URL, `/v1/bets/${id}`)).body?.status,
   };
-  return { ready: !!module, module, failure, status, markets, hidden, daa, mine, coins, walletOf, validate, actions, refresh, hex };
+  const betCoins = held(records, coins);
+  return { ready: !!module, module, failure, status, markets, hidden, daa, mine, coins, betCoins, records, relayed, walletOf, validate, actions, refresh, hex };
 }

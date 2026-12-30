@@ -16,7 +16,9 @@ test('a payment goes through the checked quote, the ledger reserve and the revie
   const console_ = read('components/kusd/market/AgentConsole.jsx').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
   assert.match(console_, /followSheet\(p, review\.sheet\)/, 'the console decides void/settle/unknown through the tested reducer');
   assert.match(console_, /ledger, txid: null, sending: false, finished: false/, 'the pending flow carries its own ledger (an idle lock mid-flow cannot lose it)');
-  assert.match(console_, /writeStored\(WALLET_KEY, null\)/, '"Remove from this browser" removes the keystore here too');
+  // starting over puts the sealed wallet aside, as the wallet tab's own button does: never deleted (owner, 2026-12-30)
+  assert.match(console_, /retire\(window\.localStorage\)/, 'starting over puts the keystore aside here too');
+  assert.doesNotMatch(console_, /writeStored\(WALLET_KEY, null\)|removeItem/, 'the keystore is never deleted here');
   const i = (re) => { const m = console_.search(re); assert.ok(m >= 0, `${re} missing`); return m; };
   assert.ok(i(/\bquote\(/) < i(/checkPolicy\(/), 'quote before the operator check');
   assert.ok(i(/checkPolicy\(/) < i(/ledger\.reserve\(/), 'operator check before the reserve');
