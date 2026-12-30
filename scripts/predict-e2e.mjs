@@ -60,9 +60,10 @@ try {
     out.stop = () => clearInterval(signer);
     await b.click('Connect KasWare');
   } else {
-    await b.click('Import a key instead');
+    await b.click('Import a key');
     await b.type('64 hex characters', secret);
     await b.type('a passphrase for this browser', 'e2e-test-passphrase');
+    await b.type('the same passphrase again', 'e2e-test-passphrase');
     await b.click('Import the wallet');
   }
   out.wallet = (await find(b, /kaspatest:q[a-z0-9]{50,}/))[0];
@@ -75,7 +76,10 @@ try {
     if (side === 'below') await b.evaluate(`document.querySelectorAll('input[type=radio]')[1].click()`);
     await find(b, /Leaves the wallet: 2\.06 KAS/);
     if (action === 'sweep') {
+      // two steps: the bet coin, then the sweep (owner, 2026-12-30)
       await b.click('Sweep it myself instead');
+      await find(b, /The bet coin is made|Not sent: /, 180000);
+      if (/The bet coin is made/.test(await b.evaluate('document.body.innerText'))) await b.click('Sweep it into this market');
       const m = await find(b, /(?:Sent: ([0-9a-f]{64}))|(?:Not sent: (.*))/, 180000);
       Object.assign(out, m[1] ? { txid: m[1], page: `Sent: ${m[1]}` } : { error: m[2] });
     } else {

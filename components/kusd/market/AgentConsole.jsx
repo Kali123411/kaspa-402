@@ -6,9 +6,9 @@
 // (followSheet): voided only when nothing can have been signed; kept once sending began.
 import { useEffect, useRef, useState } from 'react';
 import { input, primary, secondary, usdText, kasText, Panel, Row, txUrl } from '../app/ui';
-import { UnlockForm, storedWallet, WALLET_KEY } from '../app/WalletTab';
+import { UnlockForm, storedWallet } from '../app/WalletTab';
+import { retire } from '../../../lib/kusd/app/wallet-store.mjs';
 import KusdMark from '../KusdMark';
-import { writeStored } from '../app/useKusd';
 import { quote, checkPolicy, present, QuoteError, PaymentSent } from '../../../lib/kusd/market/payer.mjs';
 import { followSheet } from '../../../lib/kusd/market/flow.mjs';
 import { fetchProvider } from '../../../lib/kusd/market/registry.mjs';
@@ -70,7 +70,7 @@ export default function AgentConsole({ k, session, review, listing, live, author
   useEffect(() => { setQ(null); setRefusal(null); setResult(null); }, [listing?.payee_pubkey, listing?.capability]);
 
   const forget = () => {
-    writeStored(WALLET_KEY, null);   // the sealed keystore leaves this browser, as the wallet tab's own button does
+    retire(window.localStorage);   // put aside, never deleted, as the wallet tab's own button does (owner, 2026-12-30)
     setStored(false);
     lock();
   };

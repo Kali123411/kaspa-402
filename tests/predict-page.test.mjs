@@ -128,3 +128,52 @@ test('for invited testers only: not indexed, not linked, in no llms file; the pa
   for (const file of all) assert.doesNotMatch(read(file), /discord\.gg|discord(app)?\.com\/invite/i, `${file} holds a Discord invitation`);
   for (const used of ['{RUNS} {REPORT}', '{WALLETS}', '{TEST_KAS}']) assert.ok(page.includes(used), used);
 });
+
+test('the page’s own wallet: no recovery said before it is made, the passphrase twice, a backup, and starting over keeps the old one (owner, 2026-12-30)', () => {
+  assert.equal(copy.NO_RECOVERY, 'The passphrase cannot be recovered: no server holds the key or the passphrase, and nobody can reset it. Forget it and this wallet, its test KAS and its positions cannot be used again. The wallet file you can export is sealed with the same passphrase: it keeps the wallet if this browser’s data is cleared, not if the passphrase is forgotten.');
+  assert.equal(copy.SHARED_WALLET, 'This is the site’s one testnet-10 wallet in this browser: /kusd/app and /market use the same one.');
+  assert.equal(copy.BACKUP_NOW, 'Back up this wallet now: export its file and keep it with the passphrase. Either page, this one or /kusd/app, can open the file again.');
+  assert.match(copy.START_OVER, /^A new wallet replaces this one here, on \/kusd\/app and on \/market\. .*It is not deleted: its sealed copy is kept in this browser under “Earlier wallets”, where you can export it or make it the current wallet again\.$/);
+  assert.match(copy.START_OVER, /the 1 KAS each Position holds/);
+  // the stored wallet is the site's one, read and written only through the store
+  assert.match(page, /import \{ current, retire, setCurrent, readWalletFile, downloadWalletFile, WALLET_FILE \} from '\.\.\/lib\/kusd\/app\/wallet-store\.mjs'/);
+  assert.ok(page.includes('const stored = () => { try { return current(window.localStorage); } catch { return null; } };'));
+  assert.doesNotMatch(page, /localStorage\.(setItem|removeItem|getItem)/, 'no storage call past the store');
+  // before the wallet is made: the warning, then two passphrases that must match, then the button
+  const w = page.slice(page.indexOf('function Wallet('), page.indexOf('function Extensions('));
+  assert.ok(w.indexOf('{NO_RECOVERY}') > 0 && w.indexOf('{NO_RECOVERY}') < w.indexOf("'Make the wallet'"), 'the warning comes before the button');
+  assert.ok(w.includes('placeholder="the same passphrase again"') && w.includes("if (pass !== again) throw new Error('the two passphrases differ');"));
+  assert.ok(w.includes('disabled={busy || !p.ready || pass.length < 8 || pass !== again}'));
+  // export and restore, and the backup offered right after the wallet is made
+  for (const said of ['>Export wallet file<', "['file', 'Open wallet file']", 'readWalletFile(await file.text())', '{!session.external && made && <p className={notice}>{BACKUP_NOW}</p>}']) assert.ok(w.includes(said), said);
+  // the unlock screen: start a new wallet, with the old one's file offered first and its sealed copy kept
+  for (const said of ['>Start a new wallet<', '{START_OVER}', '>Export its file first<', '>Put it aside and start a new wallet<', 'retire(window.localStorage)', '<EarlierWallets']) assert.ok(w.includes(said), said);
+});
+
+test('sweeping a bet of your own is two clicks, and a cancel is offered in between (owner, 2026-12-30)', () => {
+  // the first click makes the bet coin and stops; the sweep is its own action, with the coin it is given
+  assert.ok(page.includes("onClick={() => act('prepare')}>Sweep it myself instead</button>"));
+  assert.doesNotMatch(page, /act\('sweep'\)/);
+  const prepare = hook.slice(hook.indexOf('prepare: async'), hook.indexOf('sweepCoin: async'));
+  assert.ok(prepare.includes('await betCoin(stake, say, allowance)') && !/submit\(|sign_bet|self_sweep|sweep_signed/.test(prepare), 'making the coin sends nothing else');
+  assert.ok(hook.includes('sweepCoin: async (id, side, stake, coin, say) => {'));
+  assert.ok(page.includes('>Sweep it into this market</button>') && page.includes("onClick={() => finish('cancel')}>Cancel: back to the wallet</button>"));
+  assert.equal(copy.sweepReadyText('2.06 KAS', '1 KAS', '0.06 KAS'), 'The bet coin is made: 2.06 KAS, the stake of 1 KAS, 1 KAS held by the Position and given back when it is settled, and a fee allowance of 0.06 KAS. Nothing is signed yet and the coin is still in your wallet: sweep it into this market, or cancel to take it back.');
+});
+
+test('bet coins: the page’s own, and apart from them the coins that only have a bet coin’s amount; what a cancel does is said by each (owner, 2026-12-30)', () => {
+  assert.doesNotMatch(page, /isBetCoin/, 'an amount alone does not make a coin the page’s bet coin');
+  assert.ok(page.includes('const maybe = mayBeBetCoins(p.coins, p.records, p.mine.paid.map((x) => x.paid.txid), usual, ceiling);'), 'the wallet’s settle payouts are left out');
+  assert.equal(copy.MAYBE_BET_COINS, 'May be an unswept bet coin');
+  assert.equal(copy.MAYBE_BET_COIN_TEXT, 'These coins have the exact amount of a bet coin, and this page has no record of making them: it keeps that record in this browser only. Each could be a bet coin not yet swept, or an ordinary coin or a payout of the same amount. The gate cannot say whether a coin carries a relayed bet.');
+  assert.equal(copy.cancelText('0.002126 KAS'), 'Cancelling sends the coin back to this same wallet as a new coin, for the network fee of 0.002126 KAS. If it carries a signed bet, nobody can sweep that bet any more.');
+  assert.equal(copy.RELAYED_WAITING, 'relayed, waiting for the sweep');
+  // every place with a Cancel button says what it does and costs
+  const cancels = page.split('>Cancel: back to the wallet</button>').length - 1;
+  assert.equal(cancels, 3);
+  assert.equal(page.split('{cancelText(cancelFee)}').length - 1, 3);
+  assert.ok(page.includes('const cancelFee = `${CANCEL_FEE / KAS} KAS`;'));
+  // the relay's word on a relayed bet comes from the gate, by the bet's number
+  assert.ok(hook.includes('gate(GATE_URL, `/v1/bets/${n}`)'));
+  assert.ok(hook.includes("note(coin, { market: id, side, stake, how: 'relay', relayed: queued.body.id });"));
+});
