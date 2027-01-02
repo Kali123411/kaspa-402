@@ -121,7 +121,9 @@ function refreshBalances() {
 // Bridge status strip: relayer health, checkpoint age (the v1.1 permissionless-refresh heartbeat),
 // pending claims. Renders into #bridgeStatus if the element exists (added by index.html v1.1).
 async function refreshBridgeStatus() {
-  const el = $("bridgeStatus"); if (!el || !CFG.relayer) return;
+  const el = $("bridgeStatus");
+  if (el && CFG.retired) { el.innerHTML = `<span class="sbchip no">Retired — deposits and minting are closed</span>`; return; }
+  if (!el || !CFG.relayer) return;
   const base = CFG.relayer.replace(/\/$/, "");
   try {
     const [h, ck] = await Promise.all([
@@ -221,6 +223,7 @@ function renderWethPanel() {
 
 /* ---------------- ETH -> Kaspa: lock ---------------- */
 async function doLock() {
+  if (CFG.retired) { toast("The bridge is retired: deposits and minting are closed."); return; }
   if (!state.escrow) { toast("Connect MetaMask first"); return; }
   const amtStr = $("amount").value.trim();
   let recipient = $("recip").value.trim();
@@ -282,6 +285,7 @@ function burnableNote() {
 }
 
 async function doBurn() {
+  if (CFG.retired) { toast("The bridge is retired."); return; }
   if (!state.kasAddr) { toast("Connect KasWare first"); return; }
   const svc = CFG.fee.burnService;
   let ethRecipient = $("recip").value.trim();
@@ -393,6 +397,7 @@ function fmtLeft(sec) {
   return m >= 60 ? `~${Math.floor(m / 60)}h ${m % 60}m` : m ? `~${m}m ${String(s).padStart(2, "0")}s` : `~${s}s`;
 }
 async function queueClaim(burn) {
+  if (CFG.retired) return null;
   // Register the burn with the relayer: it gates on real burial (chain blocks + blue work), builds the
   // witness-minimal finality proof, refreshes the checkpoint if needed, and submits the unlock.
   if (!CFG.relayer) return null;
@@ -561,7 +566,15 @@ function calc() {
   }
 }
 
+// Retired mode: read-only. No wallet connection, no deposit/mint/burn actions, no relayer calls.
+function initRetired() {
+  $("theme").onclick = () => { const r = document.documentElement; const cur = r.getAttribute("data-theme") || (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light"); r.setAttribute("data-theme", cur === "dark" ? "light" : "dark"); };
+  $("proof").addEventListener("click", (e) => { const b = e.target.closest(".cp"); if (!b) return; const v = b.parentElement.querySelector(".v").getAttribute("data-full"); navigator.clipboard && navigator.clipboard.writeText(v); toast("Copied " + shorten(v)); });
+  $("flowToggle").addEventListener("click", function (e) { const b = e.target.closest("button"); if (!b) return; [...this.children].forEach(c => c.classList.remove("on")); b.classList.add("on"); state.dir = b.dataset.flow; renderSteps(); });
+  renderSteps();
+}
 function init() {
+  if (CFG.retired) { initRetired(); return; }
   $("finText").textContent = `~${CFG.finality.seconds}s · ${CFG.finality.k}-block burial (λ=${CFG.finality.lambda}, β=${CFG.finality.beta})`;
   if ($("feeText")) {
     const mf = Number(ethers.formatEther(BigInt(CFG.fee.minFeeWei || "0")));

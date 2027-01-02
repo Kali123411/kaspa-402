@@ -10,6 +10,9 @@
 // Certified loop: lock 0x18d2bf47 -> mint cf159952 -> keyless burn db50a9e6 -> N=94002/K=49 finality proof
 //   -> updateCheckpoint 0x7288617e -> unlock 0x955458ba (verified through the prevCheckpoint grace slot).
 window.BRIDGE_CONFIG = {
+  // RETIRED: the ETH-Kaspa bridge is retired. Deposits and minting are closed; the page is read-only.
+  retired: true,
+  retiredNotice: "The ETH–Kaspa bridge is retired: deposits and minting are closed. Funds are not affected by this notice; contact us via https://github.com/Kali123411/k402/issues",
   eth: {
     chainId: "0x1",               // Ethereum L1 mainnet
     chainName: "Ethereum",
@@ -96,13 +99,12 @@ window.BRIDGE_CONFIG = {
   fee: {
     proverBps: 8000,   // share of the unlock fee paid to the address named IN the proof
     feeBps: 10, minFeeWei: "100000000000000", flatKas: 0, ethFeeWei: "0",
-    burnService: "https://burn-api.kaspa-402.org",
+    burnService: "",   // retired
     kaspaAddress: null, feePubkey: null
   },
   // The relayer drives everything hands-off: mints, permissionless checkpoint refresh, burial-gated
   // unlocks. Local dev: http://localhost:8802. Production: bridge-api.kaspa-402.org (tunnel).
-  relayer: (location.hostname === "localhost" || location.hostname.startsWith("192.168."))
-    ? "http://localhost:8802" : "https://bridge-api.kaspa-402.org",
+  relayer: "",   // retired: the page no longer calls the relayer
   // burial policy (mirrors the escrow immutables; used for the claim progress bar)
   burial: { minDepth: 86400, minAnchors: 49, minWorkFloat: 1.8385e22, chainBlocksPerSec: 1.56 },
   finality: { lambda: 50, beta: 0.33, k: 49, seconds: 4.9 }
