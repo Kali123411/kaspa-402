@@ -127,74 +127,29 @@
 </head>
 <body>
 <div class="banner"><div class="wrap">
-  <span class="dot"></span>UNAUDITED — AUDIT REVIEW BUILD
-  <span class="reg">— functional against live contracts; independent audit in progress. Use your own funds only.</span>
+  <span class="dot"></span>RETIRED
+  <span class="reg">— deposits and minting are closed. This page is kept as a read-only record.</span>
 </div></div>
 
 <header><div class="wrap">
   <div class="logo"><div class="mark">⇄</div><div><b>Kaspa-402 Bridge</b><br><small>ETH ⇄ Kaspa · trust-minimized ZK light client</small></div></div>
   <div class="grow"></div>
-  <button class="wbtn eth" id="ethConnect"><span class="d"></span><span class="ic">Ξ</span><span id="ethPill">Connect MetaMask</span></button>
-  <button class="wbtn kas" id="kasConnect"><span class="d"></span><span class="ic">K</span><span id="kasPill">Connect KasWare</span></button>
   <button class="iconbtn" id="theme" title="Toggle theme">◐</button>
 </div></header>
 
-<div class="statusbar"><div class="wrap" id="bridgeStatus"><span class="sbchip">Checking bridge status…</span></div></div>
+<div class="statusbar"><div class="wrap" id="bridgeStatus"><span class="sbchip no">Retired — deposits and minting are closed</span></div></div>
 
 <main><div class="wrap">
   <div class="hgrid">
     <div>
-      <p class="eyebrow">Bridge assets</p>
-      <h1>Move ETH to Kaspa and back — verified by proofs, not custodians.</h1>
-      <p class="lede">Connect MetaMask and KasWare. Each transfer is settled by a zero-knowledge proof of the other chain's consensus.</p>
+      <p class="eyebrow">Bridge retired</p>
+      <h1>The ETH–Kaspa bridge is retired.</h1>
+      <p class="lede">Deposits and minting are closed. The design and on-chain record below are kept for reference.</p>
 
-      <div class="card">
-        <h2>Transfer <span class="tag" id="dirtag">ETH → Kaspa</span></h2>
-        <div class="leg">
-          <div class="row1"><span>From</span><span id="escrowTvl">—</span></div>
-          <div class="amt"><input id="amount" inputmode="decimal" placeholder="0.0" value="0.01" aria-label="Amount"><span class="token"><span class="chip eth" id="fromChip"><svg viewBox="0 0 256 417" aria-hidden="true"><path fill="currentColor" fill-opacity=".55" d="M127.96 0 125.17 9.5v275.67l2.79 2.79 127.96-75.64z"/><path fill="currentColor" d="M127.96 0 0 212.32l127.96 75.64z"/><path fill="currentColor" fill-opacity=".55" d="M127.96 312.19l-1.57 1.92v98.2l1.57 4.59L256 236.59z"/><path fill="currentColor" d="M127.96 416.9v-104.71L0 236.59z"/><path fill="currentColor" fill-opacity=".22" d="M127.96 287.96l127.96-75.64-127.96-58.16z"/><path fill="currentColor" fill-opacity=".55" d="M0 212.32l127.96 75.64V154.16z"/></svg></span><span id="fromTok">ETH</span></span></div>
-          <div class="sub"><span id="fromChain">Ethereum</span><span id="fromBal"></span></div>
-        </div>
-        <button class="swapbtn" id="swap" title="Swap direction">⇅</button>
-        <div class="leg">
-          <div class="row1"><span>To (you receive)</span><span id="rate">1 ETH → 1 wETH</span></div>
-          <div class="amt"><input id="recv" value="0.01" readonly aria-label="Received"><span class="token"><span class="chip kas" id="toChip"><svg viewBox="0 0 256 417" aria-hidden="true"><path fill="currentColor" fill-opacity=".55" d="M127.96 0 125.17 9.5v275.67l2.79 2.79 127.96-75.64z"/><path fill="currentColor" d="M127.96 0 0 212.32l127.96 75.64z"/><path fill="currentColor" fill-opacity=".55" d="M127.96 312.19l-1.57 1.92v98.2l1.57 4.59L256 236.59z"/><path fill="currentColor" d="M127.96 416.9v-104.71L0 236.59z"/><path fill="currentColor" fill-opacity=".22" d="M127.96 287.96l127.96-75.64-127.96-58.16z"/><path fill="currentColor" fill-opacity=".55" d="M0 212.32l127.96 75.64V154.16z"/></svg></span><span id="toTok">wETH</span></span></div>
-          <div class="sub"><span id="toChain">Kaspa · covenant-native token (KCC20)</span><span id="toBal"></span></div>
-        </div>
-        <div class="field"><label id="recipLabel">Kaspa recipient (autofilled from KasWare)</label><input class="addr" id="recip" placeholder="0x… 32-byte pubkey" spellcheck="false"></div>
-        <div class="summary">
-          <div class="r"><span>Route</span><b id="route">Lock ETH → SP1 Helios proof → mint wETH</b></div>
-          <div class="r"><span>Finality</span><b id="finText">~4.9 s</b></div>
-          <div class="r"><span>Bridge fee</span><b id="feeText">0.5 KAS</b></div>
-          <div class="r"><span>Settlement proof</span><b>SP1 Groth16 · verified on-chain</b></div>
-        </div>
-        <div id="feeWarn" class="feewarn" hidden></div>
-        <details class="feetable">
-          <summary>Return-leg fee schedule — why small amounts are uneconomic</summary>
-          <p class="ft-note">Locking ETH is <b>free</b> and mints 1:1. The bridge fee is charged only when you
-             come back (burn wETH → unlock ETH). It is the greater of a <b>flat 0.0001&nbsp;ETH floor</b>, a
-             <b>0.1% rate</b>, and a <b>gas-responsive prover floor</b> — because every unlock verifies a
-             Groth16 proof on Ethereum, and whoever proves it must not do so at a loss. When Ethereum gas is
-             expensive that floor rises, so the quoted fee above updates with live gas.</p>
-          <p class="ft-note">Deposits below <b>0.02&nbsp;ETH are rejected by the contract</b>. That minimum
-             exists so a deposit can always afford its own return trip — an earlier version allowed dust that
-             could never be bridged back, and the failure only surfaced after the ~16&nbsp;hour burial wait.</p>
-          <table>
-            <thead><tr><th>You bridge</th><th>Return fee</th><th>Fee %</th><th>You get back</th></tr></thead>
-            <tbody>
-              <tr class="bad"><td>under 0.02 ETH</td><td>—</td><td>—</td><td><b>rejected on-chain</b></td></tr>
-              <tr class="warn"><td>0.02 ETH (minimum)</td><td>0.0001</td><td>0.5%</td><td>0.0199</td></tr>
-              <tr><td>0.05 ETH</td><td>0.0001</td><td>0.2%</td><td>0.0499</td></tr>
-              <tr class="good"><td>0.1 ETH</td><td>0.0001</td><td>0.1%</td><td>0.0999</td></tr>
-              <tr class="good"><td>1 ETH</td><td>0.001</td><td>0.1%</td><td>0.999</td></tr>
-            </tbody>
-          </table>
-          <p class="ft-note">The floor exists because every unlock verifies a Groth16 proof on Ethereum, and
-             that gas cost does not shrink with your transfer size.</p>
-        </details>
-        <button class="cta" id="cta">Connect MetaMask</button>
-        <div class="ctahint">Your funds only · unaudited — do not bridge value you can't afford to lose</div>
-        <div id="result"></div>
+      <div class="card" role="status">
+        <h2>Bridge retired</h2>
+        <p id="retiredNotice" style="margin:4px 4px 8px;font-size:14px;line-height:1.5">The ETH–Kaspa bridge is retired: deposits and minting are closed. Funds are not affected by this notice; contact us via <a href="https://github.com/Kali123411/k402/issues" target="_blank" rel="noopener">https://github.com/Kali123411/k402/issues</a></p>
+        <p style="margin:0 4px;font-size:12.5px;color:var(--muted)">Do not send ETH to the bridge escrow.</p>
       </div>
     </div>
 
@@ -214,7 +169,7 @@
         </div>
       </div>
       <div class="panel">
-        <h3>On-chain, right now</h3>
+        <h3>On-chain record</h3>
         <p class="d">The full loop is closed end-to-end on mainnet, permissionlessly: a KEYLESS wETH burn (no operator signature) whose sparse-anchor finality proof released ETH on Ethereum L1 — including the trust anchor itself, which is now advanced by proof rather than by an owner key.</p>
         <div class="proof" id="proof">
           <div class="prow"><span class="k">Bridge escrow (both legs) · Ethereum L1</span><a class="v" href="https://etherscan.io/address/0x55C4A294d6359d66d77618235D167fb56F6F0e28" target="_blank" rel="noopener" title="0x55C4A294d6359d66d77618235D167fb56F6F0e28 — locks ETH and verifies the sparse-anchor finality proof that releases it; owner is a 2-of-3 Safe with no recurring duties">0x55C4A294…6F0e28 ↗</a><span class="ok">✓ live</span></div>
@@ -247,7 +202,7 @@
 </div></main>
 
 <footer><div class="wrap">
-  <span>Kaspa-402 Bridge — research prototype</span><span class="grow"></span>
+  <span>Kaspa-402 Bridge — retired</span><span class="grow"></span>
   <a href="https://kaspa-402.org">kaspa-402.org</a><span style="color:var(--border2)">·</span>
   <span>ETH sync-committee ≥⅔ honest · Kaspa PoW honest-majority · SP1 Groth16</span>
 </div></footer>
